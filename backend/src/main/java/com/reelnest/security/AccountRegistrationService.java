@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public class AccountRegistrationService {
 
     private static final Pattern VALID_USERNAME = Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{N}._-]{2,31}");
-    private static final int MIN_PASSWORD_LENGTH = 12;
+    private static final int MIN_PASSWORD_LENGTH = 8;
     private static final int MAX_BCRYPT_PASSWORD_BYTES = 72;
 
     private final JdbcTemplate jdbcTemplate;
@@ -39,7 +39,7 @@ public class AccountRegistrationService {
                 || password.getBytes(StandardCharsets.UTF_8).length > MAX_BCRYPT_PASSWORD_BYTES) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Password must be at least 12 characters and no more than 72 UTF-8 bytes.");
+                    "Password must be at least 8 characters and no more than 72 UTF-8 bytes.");
         }
 
         UUID accountId = UUID.randomUUID();

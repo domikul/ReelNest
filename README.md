@@ -26,15 +26,23 @@ library, and related personal content-management features.
    docker compose up -d db
    ```
 
-2. In a terminal at the repository root, start the backend:
+2. In a PowerShell terminal at the repository root, configure the local
+   frontend origins and HTTP-only development cookie, then start the backend:
 
-   ```sh
+   ```powershell
+   $env:REELNEST_CORS_ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+   $env:REELNEST_COOKIE_SECURE = "false"
+   $env:REELNEST_COOKIE_SAME_SITE = "lax"
+   $env:SERVER_SERVLET_SESSION_COOKIE_NAME = "REELNEST_DEV_SESSION"
    mvn -f backend/pom.xml spring-boot:run
    ```
 
    Spring Boot applies the Flyway migration at startup. The health endpoint is
    available at <http://localhost:8080/api/health>. Flyway creates the
-   database schema, including the accounts table, on startup.
+   database schema, including the accounts table, on startup. The Vite proxy
+   forwards the browser's origin to the backend, so the exact local origins
+   must be allowed for browser sign-in and registration. These cookie and CORS
+   settings are for local HTTP development only.
 
 3. In another terminal, start the frontend:
 
@@ -47,7 +55,7 @@ library, and related personal content-management features.
    Open the local URL printed by Vite (usually <http://localhost:5173>).
    Select **Create an account** to register; usernames are 3–32 letters or
    numbers, with periods, underscores, and hyphens also allowed. Passwords
-   must be at least 12 characters and no more than 72 UTF-8 bytes. Choose
+   must be at least 8 characters and no more than 72 UTF-8 bytes. Choose
    light, dark, or system appearance from the theme selector.
 
 The backend also exposes `POST /api/auth/register` and
@@ -183,18 +191,20 @@ deployed environment.
 | `DATABASE_USERNAME` | Backend | `reelnest` | Database user |
 | `DATABASE_PASSWORD` | Backend | `local_dev_password` | Database password |
 | `SERVER_PORT` | Backend | `8080` | Backend HTTP port |
-| `REELNEST_CORS_ALLOWED_ORIGINS` | Backend | Empty (same-origin only) | Comma-separated exact origins allowed to make credentialed API requests |
+| `REELNEST_CORS_ALLOWED_ORIGINS` | Backend | Empty (no cross-origin requests) | Comma-separated exact origins allowed to make credentialed API requests |
 | `REELNEST_SESSION_TIMEOUT` | Backend | `30m` | Server-side session idle timeout |
 | `REELNEST_COOKIE_SECURE` | Backend | `true` | Restricts the session cookie to secure transport |
 | `REELNEST_COOKIE_SAME_SITE` | Backend | `strict` | Session-cookie SameSite policy |
+| `SERVER_SERVLET_SESSION_COOKIE_NAME` | Backend | `REELNEST_SESSION` | Session-cookie name; use a distinct name for local HTTP development if an older secure cookie is present |
 
 Set backend variables in the environment where the Maven command runs.
 Production deployments must terminate TLS at the application or a trusted reverse proxy. Set
 Compose variables in that command's environment or in an untracked root `.env`
 file. In deployment, provide credentials through a secret manager and configure
 only trusted frontend origins; wildcard CORS origins are rejected. The session cookie is HTTP-only, secure by default, and restricted to
-cookie-based session tracking. The local Vite proxy keeps API requests
-same-origin. For a cross-site frontend deployment, use
+cookie-based session tracking. Although browser API URLs use the local Vite
+origin, the proxy forwards that origin to the backend and it must be explicitly
+allowed as shown above. For a cross-site frontend deployment, use
 `REELNEST_COOKIE_SAME_SITE=none` only with secure transport and retain
 `REELNEST_COOKIE_SECURE=true`.
 

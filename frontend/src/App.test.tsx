@@ -193,8 +193,8 @@ describe('ReelNest application shell', () => {
 
     await user.click(await screen.findByRole('button', { name: 'New to ReelNest? Create an account' }))
     await user.type(screen.getByLabelText('Username'), 'new-user')
-    await user.type(screen.getByLabelText('Password'), 'a-long-test-password')
-    await user.type(screen.getByLabelText('Confirm password'), 'a-long-test-password')
+    await user.type(screen.getByLabelText('Password'), 'reel8!ok')
+    await user.type(screen.getByLabelText('Confirm password'), 'reel8!ok')
     await user.click(screen.getByRole('button', { name: 'Create account' }))
 
     expect(await screen.findByLabelText(/Instagram saved_posts export/)).toBeInTheDocument()
@@ -203,7 +203,7 @@ describe('ReelNest application shell', () => {
       '/api/auth/register',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ username: 'new-user', password: 'a-long-test-password' }),
+        body: JSON.stringify({ username: 'new-user', password: 'reel8!ok' }),
       }),
     )
   })

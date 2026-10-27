@@ -307,7 +307,7 @@ class InstagramImportIntegrationTest {
 
     @Test
     void registrationStoresOnlyBcryptHashAndRejectsDuplicateUsernamesRegardlessOfCase() throws Exception {
-        String password = "registration-test-password";
+        String password = "reel8!ok";
         MockHttpSession session = new MockHttpSession();
         mockMvc.perform(get("/api/auth/csrf").session(session)).andExpect(status().isOk());
 

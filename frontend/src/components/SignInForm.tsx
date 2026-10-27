@@ -18,11 +18,15 @@ function SignInForm({ busy, notice, error, onSubmit }: SignInFormProps) {
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setLocalError(null)
-    if (mode === 'register' && password !== confirmation) {
+    const formData = new FormData(event.currentTarget)
+    const submittedUsername = String(formData.get('username') ?? '')
+    const submittedPassword = String(formData.get('password') ?? '')
+    const submittedConfirmation = String(formData.get('passwordConfirmation') ?? '')
+    if (mode === 'register' && submittedPassword !== submittedConfirmation) {
       setLocalError('Passwords do not match.')
       return
     }
-    onSubmit(mode, username, password)
+    onSubmit(mode, submittedUsername, submittedPassword)
   }
 
   function changeMode(nextMode: 'sign-in' | 'register') {
@@ -55,7 +59,7 @@ function SignInForm({ busy, notice, error, onSubmit }: SignInFormProps) {
         Password
         <input
           autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
-          minLength={mode === 'register' ? 12 : undefined}
+          minLength={mode === 'register' ? 8 : undefined}
           name="password"
           required
           type="password"
@@ -68,7 +72,7 @@ function SignInForm({ busy, notice, error, onSubmit }: SignInFormProps) {
           Confirm password
           <input
             autoComplete="new-password"
-            minLength={12}
+            minLength={8}
             name="passwordConfirmation"
             required
             type="password"
