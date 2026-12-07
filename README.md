@@ -97,7 +97,15 @@ server-side pagination (page numbering starts at zero; page sizes are 1–100),
 and supports `q`, `favorite=true|false`, `categoryId`, and `collectionId`
 query parameters for server-side search and filtering. Search covers the
 persisted original URL, imported source metadata (including caption and creator
-username), personal notes, and assigned category names.
+username), personal notes, and assigned category names. Add `month=YYYY-MM`
+(with an IANA `timeZone`, defaulting to the server's) to list only posts saved
+in that month, and `order=random&seed=<number>` for a random order that stays
+consistent across pages for the same seed. `GET /api/posts/months?timeZone=...`
+returns the months that have saved posts with their post counts, newest first.
+The library's **Saved month** filter and **Random order** switch use these.
+`GET /api/imports/latest` returns the most recent finished import (or 204 when
+there is none); the **Manage data** panel shows when the last file was uploaded
+and how many posts it added and updated.
 `GET /api/posts/{id}` for details, and
 `PUT /api/posts/{id}/favorite` with `{"favorite":true}` or
 `{"favorite":false}` to set favorite state idempotently. Current imported

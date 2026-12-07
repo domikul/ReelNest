@@ -44,6 +44,13 @@ public class InstagramImportController {
         }
     }
 
+    @GetMapping("/latest")
+    public ResponseEntity<ImportSummary> getLatestImport() {
+        return importService.findLatestImport()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @GetMapping("/{importId}")
     public ImportSummary getImport(@PathVariable UUID importId) {
         return importService.findImport(importId)

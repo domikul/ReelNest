@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { LibraryPage, LibraryPost } from '../api/library'
+import type { LibraryMonth, LibraryPage, LibraryPost } from '../api/library'
 import {
+  getLibraryMonths,
   getLibraryPage,
   getLibraryPost,
   LibraryApiError,
@@ -13,6 +14,7 @@ import { getCollections } from '../api/collections'
 import type { UserCollection } from '../api/collections'
 import FavoriteButton from './FavoriteButton'
 import ExpandableCaption from './ExpandableCaption'
+import PageJump from './PageJump'
 import InstagramPostPreview from './InstagramPostPreview'
 import PostNoteEditor from './PostNoteEditor'
 import CategoryManager from './CategoryManager'
@@ -23,6 +25,16 @@ import PostViewer from './PostViewer'
 import WatchSessionManager from './WatchSessionManager'
 
 const pageSize = 20
+
+function formatMonth(value: string): string {
+  const [year, month] = value.split('-').map(Number)
+  return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+    .format(new Date(year, month - 1, 1))
+}
+
+function newShuffleSeed(): number {
+  return Math.floor(Math.random() * 2_000_000_000)
+}
 
 function isValidSearchQuery(value: string): boolean {
   return (
@@ -284,6 +296,9 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
   const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'not-favorites'>('all')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [collectionFilter, setCollectionFilter] = useState('')
+  const [monthFilter, setMonthFilter] = useState('')
+  const [months, setMonths] = useState<LibraryMonth[]>([])
+  const [shuffleSeed, setShuffleSeed] = useState<number | null>(null)
   const [libraryPage, setLibraryPage] = useState<LibraryPage | null>(null)
   const [categories, setCategories] = useState<Category[]>([])
   const [collections, setCollections] = useState<UserCollection[]>([])
@@ -297,11 +312,19 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
   const [retryCount, setRetryCount] = useState(0)
   const [filterOptionsError, setFilterOptionsError] = useState<string | null>(null)
   const [filterOptionsRetryCount, setFilterOptionsRetryCount] = useState(0)
+  const monthsByYear = Array.from(
+    months.reduce((groups, item) => {
+      const year = item.month.slice(0, 4)
+      groups.set(year, [...(groups.get(year) ?? []), item])
+      return groups
+    }, new Map<string, LibraryMonth[]>()),
+  )
   const hasActiveFilters =
     query.length > 0 ||
     favoriteFilter !== 'all' ||
     categoryFilter.length > 0 ||
-    collectionFilter.length > 0
+    collectionFilter.length > 0 ||
+    monthFilter.length > 0
   function handleOpenPost(postId: string, contextPostIds: string[]) {
     setNavigationPostIds(contextPostIds)
     setSelectedPostId(postId)
@@ -330,6 +353,8 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
       favorite: favoriteFilter === 'all' ? undefined : favoriteFilter === 'favorites',
       categoryId: categoryFilter || undefined,
       collectionId: collectionFilter || undefined,
+      month: monthFilter || undefined,
+      randomSeed: shuffleSeed ?? undefined,
     })
       .then((result) => {
         if (active) {
@@ -361,8 +386,28 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
     favoriteFilter,
     categoryFilter,
     collectionFilter,
+    monthFilter,
+    shuffleSeed,
     retryCount,
   ])
+
+  useEffect(() => {
+    let active = true
+    getLibraryMonths()
+      .then((result) => {
+        if (active) {
+          setMonths(result)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setMonths([])
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [retryCount])
 
   useEffect(() => {
     let active = true
@@ -550,6 +595,40 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
                   ))}
                 </select>
               </label>
+              <label>
+                Saved month
+                <select
+                  value={monthFilter}
+                  onChange={(event) => {
+                    setPage(0)
+                    setMonthFilter(event.target.value)
+                  }}
+                >
+                  <option value="">All months</option>
+                  {monthsByYear.map(([year, yearMonths]) => (
+                    <optgroup key={year} label={year}>
+                      {yearMonths.map((item) => (
+                        <option key={item.month} value={item.month}>
+                          {formatMonth(item.month)} ({item.count})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              <label className="switch-control">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={shuffleSeed !== null}
+                  onChange={(event) => {
+                    setPage(0)
+                    setShuffleSeed(event.target.checked ? newShuffleSeed() : null)
+                  }}
+                />
+                <span className="switch-track" aria-hidden="true" />
+                <span>Random order</span>
+              </label>
               {hasActiveFilters && (
                 <button
                   className="secondary-button"
@@ -561,6 +640,7 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
                     setFavoriteFilter('all')
                     setCategoryFilter('')
                     setCollectionFilter('')
+                    setMonthFilter('')
                   }}
                 >
                   Clear search and filters
@@ -613,6 +693,7 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
                   setFavoriteFilter('all')
                   setCategoryFilter('')
                   setCollectionFilter('')
+                  setMonthFilter('')
                 }}
               >
                 Clear search and filters
@@ -653,7 +734,11 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
                   >
                     Previous
                   </button>
-                  <span>Page {libraryPage.page + 1} of {libraryPage.totalPages}</span>
+                  <PageJump
+                    page={libraryPage.page}
+                    totalPages={libraryPage.totalPages}
+                    onJump={setPage}
+                  />
                   <button
                     className="secondary-button"
                     type="button"

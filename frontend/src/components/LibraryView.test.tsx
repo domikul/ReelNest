@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LibraryPost } from '../api/library'
@@ -200,6 +200,133 @@ describe('protected paginated library', () => {
     ).searchParams
     expect(params.get('q')).toBe('shoreline')
     expect(params.get('page')).toBe('1')
+  })
+
+  it('filters by saved month using the browser time zone and resets to the first page', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts/months')) {
+        return jsonResponse([
+          { month: '2026-02', count: 3 },
+          { month: '2026-01', count: 5 },
+        ])
+      }
+      if (path.startsWith('/api/posts?')) {
+        return jsonResponse(libraryPage([secondPost]))
+      }
+      return jsonResponse([])
+    })
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await screen.findByRole('button', { name: 'View post details' })
+    const monthSelect = screen.getByLabelText('Saved month')
+    await waitFor(() => expect(within(monthSelect).getAllByRole('option')).toHaveLength(3))
+    const options = within(monthSelect).getAllByRole('option') as HTMLOptionElement[]
+    expect(options.map((option) => option.value)).toEqual(['', '2026-02', '2026-01'])
+    expect(options[1]).toHaveTextContent('(3)')
+    expect(options[2]).toHaveTextContent('(5)')
+    expect(options[1]).toHaveTextContent('2026')
+
+    await user.selectOptions(monthSelect, '2026-02')
+
+    const postRequests = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((path) => path.startsWith('/api/posts?'))
+    const params = new URL(
+      `http://localhost${postRequests[postRequests.length - 1] ?? ''}`,
+    ).searchParams
+    expect(params.get('month')).toBe('2026-02')
+    expect(params.get('timeZone')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
+    expect(params.get('page')).toBe('0')
+
+    await user.click(await screen.findByRole('button', { name: 'Clear search and filters' }))
+    await waitFor(() => expect(monthSelect).toHaveValue(''))
+  })
+
+  it('shows posts in a seeded random order that is kept across pages and can be reshuffled', async () => {
+    const randomSpy = vi.spyOn(Math, 'random')
+      .mockReturnValueOnce(0.1)
+      .mockReturnValueOnce(0.2)
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts?')) {
+        const params = new URL(`http://localhost${path}`).searchParams
+        return params.get('page') === '1'
+          ? jsonResponse(libraryPage([secondPost], 1, 21, 2))
+          : jsonResponse(libraryPage([firstPost], 0, 21, 2))
+      }
+      return jsonResponse([])
+    })
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await screen.findByRole('button', { name: 'View post details' })
+    const toggle = screen.getByRole('switch', { name: 'Random order' })
+    expect(toggle).not.toBeChecked()
+
+    await user.click(toggle)
+    expect(toggle).toBeChecked()
+    await user.click(await screen.findByRole('button', { name: 'Next' }))
+    await screen.findByText('Page 2 of 2')
+
+    const requests = () => fetchMock.mock.calls
+      .map(([url]) => new URL(`http://localhost${String(url)}`))
+      .filter((url) => url.pathname === '/api/posts')
+    const firstRandomRequests = requests().filter((url) => url.searchParams.get('order') === 'random')
+    expect(firstRandomRequests.map((url) => url.searchParams.get('page'))).toEqual(['0', '1'])
+    expect(new Set(firstRandomRequests.map((url) => url.searchParams.get('seed'))).size).toBe(1)
+    const firstSeed = firstRandomRequests[0].searchParams.get('seed')
+
+    await user.click(toggle)
+    expect(toggle).not.toBeChecked()
+    await waitFor(() => {
+      const latest = requests().at(-1)
+      expect(latest?.searchParams.get('page')).toBe('0')
+      expect(latest?.searchParams.has('order')).toBe(false)
+      expect(latest?.searchParams.has('seed')).toBe(false)
+    })
+
+    await user.click(toggle)
+    await waitFor(() => {
+      const latest = requests().at(-1)
+      expect(latest?.searchParams.get('page')).toBe('0')
+      expect(latest?.searchParams.get('order')).toBe('random')
+      expect(latest?.searchParams.get('seed')).not.toBe(firstSeed)
+    })
+    randomSpy.mockRestore()
+  })
+
+  it('jumps to a typed page while keeping the active search', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts?')) {
+        const params = new URL(`http://localhost${path}`).searchParams
+        const page = Number(params.get('page'))
+        return jsonResponse(libraryPage([page === 0 ? firstPost : secondPost], page, 99 * 20, 99))
+      }
+      return jsonResponse([])
+    })
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await screen.findByRole('button', { name: 'View post details' })
+    await user.type(screen.getByRole('searchbox', { name: 'Search saved posts' }), 'shoreline')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    const pageInput = await screen.findByRole('textbox', { name: 'Go to page' })
+    await user.clear(pageInput)
+    await user.type(pageInput, '42{Enter}')
+
+    expect(await screen.findByText('Page 42 of 99')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Go to page' })).toHaveValue('42')
+    const postRequests = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((path) => path.startsWith('/api/posts?'))
+    const params = new URL(
+      `http://localhost${postRequests[postRequests.length - 1] ?? ''}`,
+    ).searchParams
+    expect(params.get('page')).toBe('41')
+    expect(params.get('q')).toBe('shoreline')
   })
 
   it('distinguishes an empty search from an empty library and clears it', async () => {

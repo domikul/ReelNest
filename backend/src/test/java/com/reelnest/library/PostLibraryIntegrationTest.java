@@ -11,14 +11,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -358,6 +363,107 @@ class PostLibraryIntegrationTest {
     }
 
     @Test
+    void filtersBySavedMonthUsingTheRequestedTimeZone() throws Exception {
+        insertPost(1, "2026-01-31T23:30:00Z");
+        insertPost(2, "2026-02-01T00:30:00Z");
+        insertPost(3, "2026-02-15T12:00:00Z");
+        insertPost(4, "2026-03-01T00:00:00Z");
+
+        mockMvc.perform(get("/api/posts")
+                        .param("month", "2026-02")
+                        .param("timeZone", "UTC"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].savedAt").value("2026-02-15T12:00:00Z"))
+                .andExpect(jsonPath("$.items[1].savedAt").value("2026-02-01T00:30:00Z"));
+
+        mockMvc.perform(get("/api/posts")
+                        .param("month", "2026-02")
+                        .param("timeZone", "Europe/Warsaw"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.items[2].savedAt").value("2026-01-31T23:30:00Z"));
+
+        mockMvc.perform(get("/api/posts")
+                        .param("month", "2025-12")
+                        .param("timeZone", "UTC"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void listsMonthsWithPostCountsNewestFirst() throws Exception {
+        mockMvc.perform(get("/api/posts/months").param("timeZone", "UTC"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        insertPost(1, "2026-01-31T23:30:00Z");
+        insertPost(2, "2026-02-01T00:30:00Z");
+        insertPost(3, "2026-02-15T12:00:00Z");
+        insertPost(4, "2026-03-01T00:00:00Z");
+
+        mockMvc.perform(get("/api/posts/months").param("timeZone", "UTC"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].month").value("2026-03"))
+                .andExpect(jsonPath("$[0].count").value(1))
+                .andExpect(jsonPath("$[1].month").value("2026-02"))
+                .andExpect(jsonPath("$[1].count").value(2))
+                .andExpect(jsonPath("$[2].month").value("2026-01"))
+                .andExpect(jsonPath("$[2].count").value(1));
+
+        mockMvc.perform(get("/api/posts/months").param("timeZone", "Europe/Warsaw"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[1].month").value("2026-02"))
+                .andExpect(jsonPath("$[1].count").value(3));
+    }
+
+    @Test
+    void returnsAStableRandomOrderForASeedAcrossPages() throws Exception {
+        for (int number = 1; number <= 12; number++) {
+            insertPost(number, "2026-01-%02dT00:00:00Z".formatted(number));
+        }
+
+        List<String> firstSeedOrder = randomOrder("101");
+        assertEquals(12, firstSeedOrder.size());
+        assertEquals(12, Set.copyOf(firstSeedOrder).size());
+        assertEquals(firstSeedOrder, randomOrder("101"));
+        assertNotEquals(firstSeedOrder, randomOrder("202"));
+        assertNotEquals(
+                jdbcTemplate.queryForList(
+                        "SELECT id::text FROM posts ORDER BY saved_at DESC, id DESC", String.class),
+                firstSeedOrder);
+
+        mockMvc.perform(get("/api/posts")
+                        .param("order", "random")
+                        .param("seed", "101")
+                        .param("month", "2026-01")
+                        .param("timeZone", "UTC")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(12))
+                .andExpect(jsonPath("$.items.length()").value(5));
+    }
+
+    @Test
+    void validatesMonthTimeZoneAndOrderParameters() throws Exception {
+        mockMvc.perform(get("/api/posts").param("month", "2026-13"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts").param("month", "February 2026"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts").param("timeZone", "Not/AZone"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts/months").param("timeZone", "Not/AZone"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts").param("order", "oldest"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts").param("order", "random"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts").param("order", "random").param("seed", "abc"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsInvalidPagination() throws Exception {
         mockMvc.perform(get("/api/posts").param("page", "-1"))
                 .andExpect(status().isBadRequest());
@@ -378,6 +484,23 @@ class PostLibraryIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private List<String> randomOrder(String seed) throws Exception {
+        List<String> ids = new ArrayList<>();
+        for (int page = 0; page < 3; page++) {
+            MvcResult result = mockMvc.perform(get("/api/posts")
+                            .param("order", "random")
+                            .param("seed", seed)
+                            .param("page", String.valueOf(page))
+                            .param("size", "5"))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            objectMapper.readTree(result.getResponse().getContentAsString())
+                    .get("items")
+                    .forEach(item -> ids.add(item.get("id").asText()));
+        }
+        return ids;
     }
 
     private UUID insertPost(int number, String savedAt) {

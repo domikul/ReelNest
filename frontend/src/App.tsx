@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
+import { getLatestImport } from './api/imports'
+import type { ImportSummary } from './api/imports'
 import { getLibraryPage } from './api/library'
 import DataCleanup from './components/DataCleanup'
 import ImportPanel from './components/ImportPanel'
+import LastImportInfo from './components/LastImportInfo'
 import LibraryView from './components/LibraryView'
 
 type Theme = 'system' | 'light' | 'dark'
@@ -19,6 +22,7 @@ function App() {
   const [importPanelKey, setImportPanelKey] = useState(0)
   const [libraryCount, setLibraryCount] = useState<number | null | undefined>(undefined)
   const [dataPanelOpen, setDataPanelOpen] = useState(false)
+  const [lastImport, setLastImport] = useState<ImportSummary | null>(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -36,6 +40,24 @@ function App() {
       .catch(() => {
         if (active) {
           setLibraryCount(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [libraryRefreshKey])
+
+  useEffect(() => {
+    let active = true
+    getLatestImport()
+      .then((summary) => {
+        if (active) {
+          setLastImport(summary)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setLastImport(null)
         }
       })
     return () => {
@@ -145,6 +167,7 @@ function App() {
               ? 'Import a newer Instagram saved-post export to add new posts and update existing ones, or clean up everything to start over.'
               : 'Start with your Instagram saved-post export. ReelNest will keep the source details and show a summary before you continue.'}
           </p>
+          {lastImport && <LastImportInfo summary={lastImport} />}
           <ImportPanel key={importPanelKey} onImportComplete={handleImportComplete} />
           <DataCleanup onCleaned={handleCleaned} />
           {hasPosts && (

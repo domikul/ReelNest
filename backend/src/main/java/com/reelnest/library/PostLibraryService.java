@@ -4,6 +4,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 
+import java.sql.Timestamp;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -33,10 +36,18 @@ public class PostLibraryService {
             String query,
             Boolean favorite,
             UUID categoryId,
-            UUID collectionId) {
-        FilterClause filter = buildFilter(query, favorite, categoryId, collectionId);
+            UUID collectionId,
+            YearMonth month,
+            ZoneId zone,
+            Long randomSeed) {
+        FilterClause filter = buildFilter(query, favorite, categoryId, collectionId, month, zone);
         long offset = (long) page * size;
         List<Object> pageParameters = new ArrayList<>(filter.parameters());
+        String ordering = " ORDER BY p.saved_at DESC, p.id DESC";
+        if (randomSeed != null) {
+            ordering = " ORDER BY md5(p.id::text || ?), p.id";
+            pageParameters.add(String.valueOf(randomSeed));
+        }
         pageParameters.add(size);
         pageParameters.add(offset);
         List<PostDto> posts = jdbcTemplate.query(
@@ -47,7 +58,7 @@ public class PostLibraryService {
                         + "THEN p.source_metadata ->> 'caption' END AS caption "
                         + "FROM posts p LEFT JOIN post_favorites f ON f.post_id = p.id "
                         + filter.whereClause()
-                        + " ORDER BY p.saved_at DESC, p.id DESC LIMIT ? OFFSET ?",
+                        + ordering + " LIMIT ? OFFSET ?",
                 POST_MAPPER,
                 pageParameters.toArray());
         long totalElements = jdbcTemplate.queryForObject(
@@ -66,11 +77,23 @@ public class PostLibraryService {
                 page > 0);
     }
 
+    public List<MonthCountDto> findMonths(ZoneId zone) {
+        return jdbcTemplate.query(
+                "SELECT to_char(p.saved_at AT TIME ZONE ?, 'YYYY-MM') AS month, COUNT(*) AS post_count "
+                        + "FROM posts p GROUP BY 1 ORDER BY 1 DESC",
+                (resultSet, rowNumber) -> new MonthCountDto(
+                        resultSet.getString("month"),
+                        resultSet.getLong("post_count")),
+                zone.getId());
+    }
+
     private FilterClause buildFilter(
             String query,
             Boolean favorite,
             UUID categoryId,
-            UUID collectionId) {
+            UUID collectionId,
+            YearMonth month,
+            ZoneId zone) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         List<Object> parameters = new ArrayList<>();
         if (query != null) {
@@ -100,6 +123,11 @@ public class PostLibraryService {
             where.append(" AND EXISTS (SELECT 1 FROM collection_posts cp "
                     + "WHERE cp.post_id = p.id AND cp.collection_id = ?)");
             parameters.add(collectionId);
+        }
+        if (month != null) {
+            where.append(" AND p.saved_at >= ? AND p.saved_at < ?");
+            parameters.add(Timestamp.from(month.atDay(1).atStartOfDay(zone).toInstant()));
+            parameters.add(Timestamp.from(month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant()));
         }
         return new FilterClause(where.toString(), List.copyOf(parameters));
     }

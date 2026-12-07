@@ -93,6 +93,33 @@ export function describeImportItemError(code: string): string {
   return itemErrorMessages[code] ?? 'This entry could not be imported.'
 }
 
+export async function getLatestImport(): Promise<ImportSummary | null> {
+  let response: Response
+  try {
+    response = await fetch('/api/imports/latest', { cache: 'no-store' })
+  } catch {
+    throw new ImportApiError('Could not connect to ReelNest. Check your connection and retry.')
+  }
+
+  if (response.status === 204) {
+    return null
+  }
+  if (!response.ok) {
+    throw new ImportApiError('The last import could not be loaded.', response.status)
+  }
+
+  let payload: unknown = null
+  try {
+    payload = await response.json()
+  } catch {
+    payload = null
+  }
+  if (!isImportSummary(payload)) {
+    throw new ImportApiError('The server returned an unexpected response.')
+  }
+  return payload
+}
+
 export async function uploadSavedPosts(file: File): Promise<ImportSummary> {
   const formData = new FormData()
   formData.append('file', file)

@@ -6,6 +6,7 @@ import App from './App'
 const fetchMock = vi.fn<typeof fetch>()
 let rejectCleanup = false
 let libraryTotal = 0
+let latestImport: Record<string, unknown> | null = null
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -40,6 +41,7 @@ describe('ReelNest application shell', () => {
     delete document.documentElement.dataset.theme
     rejectCleanup = false
     libraryTotal = 0
+    latestImport = null
     Element.prototype.scrollIntoView = vi.fn()
     fetchMock.mockReset()
     fetchMock.mockImplementation(async (input, init) => {
@@ -61,11 +63,15 @@ describe('ReelNest application shell', () => {
           return jsonResponse({}, 500)
         }
         libraryTotal = 0
+        latestImport = null
         return new Response(null, { status: 204 })
+      }
+      if (path === '/api/imports/latest') {
+        return latestImport ? jsonResponse(latestImport) : new Response(null, { status: 204 })
       }
       if (path === '/api/imports') {
         libraryTotal = 1
-        return jsonResponse({
+        latestImport = {
           importId: 'synthetic-import-id',
           status: 'COMPLETED',
           addedCount: 1,
@@ -74,7 +80,8 @@ describe('ReelNest application shell', () => {
           errorCount: 0,
           errors: [],
           createdAt: '2026-10-25T12:00:00Z',
-        }, 201)
+        }
+        return jsonResponse(latestImport, 201)
       }
       return jsonResponse({}, 404)
     })
@@ -177,6 +184,56 @@ describe('ReelNest application shell', () => {
     const importCall = fetchMock.mock.calls.find(([input]) => String(input) === '/api/imports')
     expect(importCall?.[1]).toEqual(expect.objectContaining({ method: 'POST' }))
     expect(importCall?.[1]?.headers).toBeUndefined()
+  })
+
+  it('shows when the last file was uploaded in the data panel and updates it after an import', async () => {
+    libraryTotal = 2
+    latestImport = {
+      importId: 'earlier-import-id',
+      status: 'COMPLETED_WITH_ERRORS',
+      addedCount: 5,
+      updatedCount: 2,
+      skippedCount: 0,
+      errorCount: 1,
+      errors: [],
+      createdAt: '2026-10-20T12:00:00Z',
+    }
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Manage data' }))
+    const info = await screen.findByText(/Last upload:/)
+    expect(info).toHaveTextContent('5 added, 2 updated, 1 with errors')
+    expect(within(info).getByText((_, element) => element?.tagName === 'TIME'))
+      .toHaveAttribute('datetime', '2026-10-20T12:00:00Z')
+
+    await user.upload(
+      screen.getByLabelText(/Instagram saved_posts export/),
+      new File(['<html></html>'], 'saved_posts.html', { type: 'text/html' }),
+    )
+    await user.click(within(importCard()).getByRole('button', { name: 'Import saved posts' }))
+
+    await waitFor(() =>
+      expect(screen.getByText(/Last upload:/)).toHaveTextContent('1 added, 0 updated'),
+    )
+  })
+
+  it('shows no last-upload line before anything was imported and removes it after cleanup', async () => {
+    const user = userEvent.setup()
+    await renderApp()
+    expect(screen.queryByText(/Last upload:/)).not.toBeInTheDocument()
+
+    await user.upload(
+      screen.getByLabelText(/Instagram saved_posts export/),
+      new File(['<html></html>'], 'saved_posts.html', { type: 'text/html' }),
+    )
+    await user.click(within(importCard()).getByRole('button', { name: 'Import saved posts' }))
+    expect(await screen.findByText(/Last upload:/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clean up data' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete everything' }))
+
+    await waitFor(() => expect(screen.queryByText(/Last upload:/)).not.toBeInTheDocument())
   })
 
   it('does not clean up data when the confirmation is cancelled', async () => {

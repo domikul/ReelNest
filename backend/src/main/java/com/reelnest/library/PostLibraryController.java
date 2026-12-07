@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.DateTimeException;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -39,7 +42,11 @@ public class PostLibraryController {
             @RequestParam(name = "q", required = false) String query,
             @RequestParam(required = false) Boolean favorite,
             @RequestParam(required = false) UUID categoryId,
-            @RequestParam(required = false) UUID collectionId) {
+            @RequestParam(required = false) UUID collectionId,
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String timeZone,
+            @RequestParam(required = false) String order,
+            @RequestParam(required = false) Long seed) {
         if (page < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Page must be zero or greater.");
         }
@@ -54,7 +61,15 @@ public class PostLibraryController {
                 validateSearchQuery(query),
                 favorite,
                 categoryId,
-                collectionId);
+                collectionId,
+                parseMonth(month),
+                resolveTimeZone(timeZone),
+                resolveRandomSeed(order, seed));
+    }
+
+    @GetMapping("/months")
+    public List<MonthCountDto> listMonths(@RequestParam(required = false) String timeZone) {
+        return postLibraryService.findMonths(resolveTimeZone(timeZone));
     }
 
     @GetMapping("/recently-watched")
@@ -130,6 +145,44 @@ public class PostLibraryController {
     }
 
     public record NoteRequest(String note) {
+    }
+
+    private YearMonth parseMonth(String month) {
+        if (month == null || month.isBlank()) {
+            return null;
+        }
+        try {
+            if (!month.matches("\\d{4}-\\d{2}")) {
+                throw new DateTimeException("Invalid month format.");
+            }
+            return YearMonth.parse(month);
+        } catch (DateTimeException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Month must use the YYYY-MM format.");
+        }
+    }
+
+    private ZoneId resolveTimeZone(String timeZone) {
+        if (timeZone == null || timeZone.isBlank()) {
+            return ZoneId.systemDefault();
+        }
+        try {
+            return ZoneId.of(timeZone);
+        } catch (DateTimeException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Time zone is invalid.");
+        }
+    }
+
+    private Long resolveRandomSeed(String order, Long seed) {
+        if (order == null || order.isBlank() || order.equals("newest")) {
+            return null;
+        }
+        if (!order.equals("random")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order must be newest or random.");
+        }
+        if (seed == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Random order requires a seed.");
+        }
+        return seed;
     }
 
     private String validateSearchQuery(String query) {

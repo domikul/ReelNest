@@ -98,9 +98,19 @@ public class InstagramImportService {
     }
 
     public Optional<ImportSummary> findImport(UUID importId) {
-        List<ImportSummary> results = jdbcTemplate.query(
+        return queryImports("WHERE id = ?", importId).stream().findFirst();
+    }
+
+    public Optional<ImportSummary> findLatestImport() {
+        return queryImports("WHERE status <> 'IN_PROGRESS' ORDER BY created_at DESC LIMIT 1")
+                .stream()
+                .findFirst();
+    }
+
+    private List<ImportSummary> queryImports(String clause, Object... parameters) {
+        return jdbcTemplate.query(
                 "SELECT id, status, added_count, updated_count, skipped_count, error_count, errors::text, created_at "
-                        + "FROM import_jobs WHERE id = ?",
+                        + "FROM import_jobs " + clause,
                 (resultSet, rowNumber) -> new ImportSummary(
                         resultSet.getObject("id", UUID.class),
                         resultSet.getString("status"),
@@ -110,8 +120,7 @@ public class InstagramImportService {
                         resultSet.getInt("error_count"),
                         deserializeErrors(resultSet.getString("errors")),
                         resultSet.getTimestamp("created_at").toInstant()),
-                importId);
-        return results.stream().findFirst();
+                parameters);
     }
 
     private UpsertResult upsert(InstagramSavedPostsParser.ParsedPost post) {

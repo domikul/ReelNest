@@ -114,6 +114,43 @@ class InstagramImportIntegrationTest {
     }
 
     @Test
+    void reportsTheLatestFinishedImportAndNothingWhenThereIsNone() throws Exception {
+        mockMvc.perform(get("/api/imports/latest"))
+                .andExpect(status().isNoContent());
+
+        upload(savedPostsHtml(
+                        htmlPost("https://www.instagram.com/p/latest-1/", "Oct 24, 2026 10:30 AM", "One", "user_one"))
+                .getBytes(StandardCharsets.UTF_8))
+                .andExpect(status().isCreated());
+        MvcResult second = upload(savedPostsHtml(
+                        htmlPost("https://www.instagram.com/p/latest-1/", "Oct 24, 2026 10:30 AM", "One", "user_one"),
+                        htmlPost("https://www.instagram.com/p/latest-2/", "Oct 25, 2026 10:30 AM", "Two", "user_two"),
+                        htmlPost("https://www.instagram.com/p/latest-3/", "Oct 26, 2026 10:30 AM", "Three", "user_three"))
+                .getBytes(StandardCharsets.UTF_8))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String secondId = objectMapper.readTree(second.getResponse().getContentAsString())
+                .get("importId")
+                .asText();
+        jdbcTemplate.update(
+                "INSERT INTO import_jobs (id, status, added_count, updated_count, skipped_count, error_count, "
+                        + "errors, created_at) VALUES (?, 'IN_PROGRESS', 0, 0, 0, 0, '[]'::jsonb, "
+                        + "CURRENT_TIMESTAMP + INTERVAL '1 hour')",
+                UUID.randomUUID());
+
+        mockMvc.perform(get("/api/imports/latest"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.importId").value(secondId))
+                .andExpect(jsonPath("$.addedCount").value(2))
+                .andExpect(jsonPath("$.createdAt").exists());
+
+        mockMvc.perform(MockMvcRequestBuilders.delete("/api/library"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/imports/latest"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
     void importsCaptionsAndCreatorDetailsForLibrarySearchAndPostDetails() throws Exception {
         String postUrl = "https://www.instagram.com/p/caption-search-post/";
         upload(savedPostsHtml(htmlPost(

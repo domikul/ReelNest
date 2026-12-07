@@ -30,6 +30,13 @@ export interface LibrarySearchOptions {
   favorite?: boolean
   categoryId?: string
   collectionId?: string
+  month?: string
+  randomSeed?: number
+}
+
+export interface LibraryMonth {
+  month: string
+  count: number
 }
 
 export class LibraryApiError extends Error {
@@ -146,8 +153,35 @@ export async function getLibraryPage(
   if (options.collectionId) {
     params.set('collectionId', options.collectionId)
   }
+  if (options.month) {
+    params.set('month', options.month)
+    params.set('timeZone', browserTimeZone())
+  }
+  if (options.randomSeed !== undefined) {
+    params.set('order', 'random')
+    params.set('seed', String(options.randomSeed))
+  }
   const payload = await getJson(`/api/posts?${params.toString()}`)
   if (!isLibraryPage(payload, page, size)) {
+    throw new LibraryApiError('The server returned an unexpected library response.')
+  }
+  return payload
+}
+
+function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone
+}
+
+const isLibraryMonth = (value: unknown): value is LibraryMonth =>
+  isObject(value) &&
+  typeof value.month === 'string' &&
+  /^\d{4}-(0[1-9]|1[0-2])$/.test(value.month) &&
+  isCount(value.count)
+
+export async function getLibraryMonths(): Promise<LibraryMonth[]> {
+  const params = new URLSearchParams({ timeZone: browserTimeZone() })
+  const payload = await getJson(`/api/posts/months?${params.toString()}`)
+  if (!Array.isArray(payload) || !payload.every(isLibraryMonth)) {
     throw new LibraryApiError('The server returned an unexpected library response.')
   }
   return payload
