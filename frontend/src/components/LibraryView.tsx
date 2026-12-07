@@ -368,7 +368,12 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
     getLibraryPage(page, pageSize, {
       query: query || undefined,
       favorite: favoriteFilter === 'all' ? undefined : favoriteFilter === 'favorites',
-      hasNote: noteFilter === 'all' ? undefined : noteFilter === 'with',
+      hasNote:
+        noteFilter === 'all'
+          ? undefined
+          : noteFilter === 'with'
+            ? true
+            : false,
       categoryId: categoryFilter || undefined,
       collectionId: collectionFilter || undefined,
       month: monthFilter || undefined,
