@@ -299,10 +299,10 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
   const [searchInput, setSearchInput] = useState('')
   const [searchError, setSearchError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'not-favorites'>('all')
-  const [noteFilter, setNoteFilter] = useState<'all' | 'with' | 'without'>('all')
-  const [categoryFilter, setCategoryFilter] = useState('')
-  const [collectionFilter, setCollectionFilter] = useState('')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [notesOnly, setNotesOnly] = useState(false)
+  const [categoryIds, setCategoryIds] = useState<string[]>([])
+  const [collectionIds, setCollectionIds] = useState<string[]>([])
   const [monthFilter, setMonthFilter] = useState('')
   const [months, setMonths] = useState<LibraryMonth[]>([])
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null)
@@ -328,11 +328,30 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
   )
   const hasActiveFilters =
     query.length > 0 ||
-    favoriteFilter !== 'all' ||
-    noteFilter !== 'all' ||
-    categoryFilter.length > 0 ||
-    collectionFilter.length > 0 ||
-    monthFilter.length > 0
+    favoritesOnly ||
+    notesOnly ||
+    categoryIds.length > 0 ||
+    collectionIds.length > 0 ||
+    monthFilter.length > 0 ||
+    shuffleSeed !== null
+  const selectedFilterCount =
+    (favoritesOnly ? 1 : 0) +
+    (notesOnly ? 1 : 0) +
+    categoryIds.length +
+    collectionIds.length
+
+  function clearSearchAndFilters() {
+    setPage(0)
+    setSearchInput('')
+    setSearchError(null)
+    setQuery('')
+    setFavoritesOnly(false)
+    setNotesOnly(false)
+    setCategoryIds([])
+    setCollectionIds([])
+    setMonthFilter('')
+    setShuffleSeed(null)
+  }
   function handleOpenPost(postId: string, contextPostIds: string[]) {
     setNavigationPostIds(contextPostIds)
     setSelectedPostId(postId)
@@ -367,15 +386,10 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
 
     getLibraryPage(page, pageSize, {
       query: query || undefined,
-      favorite: favoriteFilter === 'all' ? undefined : favoriteFilter === 'favorites',
-      hasNote:
-        noteFilter === 'all'
-          ? undefined
-          : noteFilter === 'with'
-            ? true
-            : false,
-      categoryId: categoryFilter || undefined,
-      collectionId: collectionFilter || undefined,
+      favorite: favoritesOnly ? true : undefined,
+      hasNote: notesOnly ? true : undefined,
+      categoryIds: categoryIds.length > 0 ? categoryIds : undefined,
+      collectionIds: collectionIds.length > 0 ? collectionIds : undefined,
       month: monthFilter || undefined,
       randomSeed: shuffleSeed ?? undefined,
     })
@@ -406,10 +420,10 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
   }, [
     page,
     query,
-    favoriteFilter,
-    noteFilter,
-    categoryFilter,
-    collectionFilter,
+    favoritesOnly,
+    notesOnly,
+    categoryIds,
+    collectionIds,
     monthFilter,
     shuffleSeed,
     retryCount,
@@ -570,74 +584,81 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
               {searchError && <p className="search-error" role="alert">{searchError}</p>}
             </form>
             <div className="library-filter-controls">
-              <label>
-                Favorite status
-                <select
-                  value={favoriteFilter}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    if (value !== 'all' && value !== 'favorites' && value !== 'not-favorites') {
-                      return
-                    }
-                    setPage(0)
-                    setFavoriteFilter(value)
-                  }}
-                >
-                  <option value="all">All posts</option>
-                  <option value="favorites">Favorites</option>
-                  <option value="not-favorites">Not favorites</option>
-                </select>
-              </label>
-              <label>
-                Category
-                <select
-                  value={categoryFilter}
-                  onChange={(event) => {
-                    setPage(0)
-                    setCategoryFilter(event.target.value)
-                  }}
-                  disabled={Boolean(filterOptionsError)}
-                >
-                  <option value="">All categories</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>{category.name}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Personal note
-                <select
-                  value={noteFilter}
-                  onChange={(event) => {
-                    const value = event.target.value
-                    if (value !== 'all' && value !== 'with' && value !== 'without') {
-                      return
-                    }
-                    setPage(0)
-                    setNoteFilter(value)
-                  }}
-                >
-                  <option value="all">All posts</option>
-                  <option value="with">With personal note</option>
-                  <option value="without">Without personal note</option>
-                </select>
-              </label>
-              <label>
-                Collection
-                <select
-                  value={collectionFilter}
-                  onChange={(event) => {
-                    setPage(0)
-                    setCollectionFilter(event.target.value)
-                  }}
-                  disabled={Boolean(filterOptionsError)}
-                >
-                  <option value="">All collections</option>
-                  {collections.map((collection) => (
-                    <option key={collection.id} value={collection.id}>{collection.name}</option>
-                  ))}
-                </select>
-              </label>
+              <details className="library-filter-panel">
+                <summary>
+                  Filters
+                  {selectedFilterCount > 0 && (
+                    <span className="library-filter-count">{selectedFilterCount}</span>
+                  )}
+                </summary>
+                <div className="library-filter-panel-content">
+                  <fieldset>
+                    <legend>Status</legend>
+                    <label className="library-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={favoritesOnly}
+                        onChange={(event) => {
+                          setPage(0)
+                          setFavoritesOnly(event.target.checked)
+                        }}
+                      />
+                      <span>Favorites only</span>
+                    </label>
+                    <label className="library-checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={notesOnly}
+                        onChange={(event) => {
+                          setPage(0)
+                          setNotesOnly(event.target.checked)
+                        }}
+                      />
+                      <span>With personal note</span>
+                    </label>
+                  </fieldset>
+                  <fieldset disabled={Boolean(filterOptionsError)}>
+                    <legend>Categories</legend>
+                    {categories.map((category) => (
+                      <label className="library-checkbox-row" key={category.id}>
+                        <input
+                          type="checkbox"
+                          checked={categoryIds.includes(category.id)}
+                          onChange={(event) => {
+                            setPage(0)
+                            setCategoryIds((current) =>
+                              event.target.checked
+                                ? [...current, category.id]
+                                : current.filter((id) => id !== category.id),
+                            )
+                          }}
+                        />
+                        <span>{category.name}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <fieldset disabled={Boolean(filterOptionsError)}>
+                    <legend>Collections</legend>
+                    {collections.map((collection) => (
+                      <label className="library-checkbox-row" key={collection.id}>
+                        <input
+                          type="checkbox"
+                          checked={collectionIds.includes(collection.id)}
+                          onChange={(event) => {
+                            setPage(0)
+                            setCollectionIds((current) =>
+                              event.target.checked
+                                ? [...current, collection.id]
+                                : current.filter((id) => id !== collection.id),
+                            )
+                          }}
+                        />
+                        <span>{collection.name}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </div>
+              </details>
               <label>
                 Saved month
                 <select
@@ -676,16 +697,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
                 <button
                   className="secondary-button"
                   type="button"
-                  onClick={() => {
-                    setPage(0)
-                    setSearchInput('')
-                    setQuery('')
-                    setFavoriteFilter('all')
-                    setNoteFilter('all')
-                    setCategoryFilter('')
-                    setCollectionFilter('')
-                    setMonthFilter('')
-                  }}
+                  onClick={clearSearchAndFilters}
                 >
                   Clear search and filters
                 </button>
@@ -730,16 +742,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
               <button
                 className="secondary-button"
                 type="button"
-                onClick={() => {
-                  setPage(0)
-                  setSearchInput('')
-                  setQuery('')
-                  setFavoriteFilter('all')
-                  setNoteFilter('all')
-                  setCategoryFilter('')
-                  setCollectionFilter('')
-                  setMonthFilter('')
-                }}
+                onClick={clearSearchAndFilters}
               >
                 Clear search and filters
               </button>

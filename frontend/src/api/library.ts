@@ -30,7 +30,9 @@ export interface LibrarySearchOptions {
   favorite?: boolean
   hasNote?: boolean
   categoryId?: string
+  categoryIds?: string[]
   collectionId?: string
+  collectionIds?: string[]
   month?: string
   randomSeed?: number
 }
@@ -154,8 +156,18 @@ export async function getLibraryPage(
   if (options.categoryId) {
     params.set('categoryId', options.categoryId)
   }
+  if (options.categoryIds) {
+    for (const categoryId of options.categoryIds) {
+      params.append('categoryIds', categoryId)
+    }
+  }
   if (options.collectionId) {
     params.set('collectionId', options.collectionId)
+  }
+  if (options.collectionIds) {
+    for (const collectionId of options.collectionIds) {
+      params.append('collectionIds', collectionId)
+    }
   }
   if (options.month) {
     params.set('month', options.month)

@@ -153,10 +153,11 @@ describe('protected paginated library', () => {
     await screen.findByRole('button', { name: 'View post details' })
     await user.type(screen.getByRole('searchbox', { name: 'Search saved posts' }), 'wildflower')
     await user.click(screen.getByRole('button', { name: 'Search' }))
-    await user.selectOptions(screen.getByLabelText('Favorite status'), 'favorites')
-    await user.selectOptions(screen.getByLabelText('Category'), categoryId)
-    await user.selectOptions(screen.getByLabelText('Collection'), collectionId)
-    await user.selectOptions(screen.getByLabelText('Personal note'), 'with')
+    await user.click(screen.getByText('Filters'))
+    await user.click(screen.getByRole('checkbox', { name: 'Favorites only' }))
+    await user.click(screen.getByRole('checkbox', { name: 'With personal note' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Synthetic category' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Synthetic collection' }))
 
     const postRequests = fetchMock.mock.calls
       .map(([url]) => String(url))
@@ -167,17 +168,22 @@ describe('protected paginated library', () => {
     expect(params.get('q')).toBe('wildflower')
     expect(params.get('favorite')).toBe('true')
     expect(params.get('hasNote')).toBe('true')
-    expect(params.get('categoryId')).toBe(categoryId)
-    expect(params.get('collectionId')).toBe(collectionId)
+    expect(params.getAll('categoryIds')).toEqual([categoryId])
+    expect(params.getAll('collectionIds')).toEqual([collectionId])
     expect(params.get('page')).toBe('0')
     expect(await screen.findByRole('button', { name: 'Clear search and filters' }))
       .toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Clear search and filters' }))
-    await waitFor(() => expect(screen.getByLabelText('Personal note')).toHaveValue('all'))
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: 'Favorites only' })).not.toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'With personal note' })).not.toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Synthetic category' })).not.toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Synthetic collection' })).not.toBeChecked()
+    })
   })
 
-  it('filters by posts without a personal note', async () => {
+  it('filters by with personal note and clears the merged filter panel', async () => {
     fetchMock.mockImplementation(async (input) =>
       String(input).startsWith('/api/posts?')
         ? jsonResponse(libraryPage([firstPost]))
@@ -187,7 +193,8 @@ describe('protected paginated library', () => {
     renderLibrary()
 
     await screen.findByRole('button', { name: 'View post details' })
-    await user.selectOptions(screen.getByLabelText('Personal note'), 'without')
+    await user.click(screen.getByText('Filters'))
+    await user.click(screen.getByRole('checkbox', { name: 'With personal note' }))
 
     await waitFor(() => {
       const postRequests = fetchMock.mock.calls
@@ -196,12 +203,14 @@ describe('protected paginated library', () => {
       const params = new URL(
         `http://localhost${postRequests[postRequests.length - 1] ?? ''}`,
       ).searchParams
-      expect(params.get('hasNote')).toBe('false')
+      expect(params.get('hasNote')).toBe('true')
       expect(params.get('page')).toBe('0')
     })
 
     await user.click(screen.getByRole('button', { name: 'Clear search and filters' }))
-    await waitFor(() => expect(screen.getByLabelText('Personal note')).toHaveValue('all'))
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'With personal note' })).not.toBeChecked(),
+    )
   })
 
   it('preserves the active search when requesting another server page', async () => {

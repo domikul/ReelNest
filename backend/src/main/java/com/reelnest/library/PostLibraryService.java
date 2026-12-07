@@ -9,8 +9,10 @@ import java.sql.Timestamp;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -42,7 +44,36 @@ public class PostLibraryService {
             YearMonth month,
             ZoneId zone,
             Long randomSeed) {
-        FilterClause filter = buildFilter(query, favorite, hasNote, categoryId, collectionId, month, zone);
+        return findPosts(
+                page,
+                size,
+                query,
+                favorite,
+                hasNote,
+                categoryId,
+                null,
+                collectionId,
+                null,
+                month,
+                zone,
+                randomSeed);
+    }
+
+    public PostPageResponse findPosts(
+            int page,
+            int size,
+            String query,
+            Boolean favorite,
+            Boolean hasNote,
+            UUID categoryId,
+            UUID[] categoryIds,
+            UUID collectionId,
+            UUID[] collectionIds,
+            YearMonth month,
+            ZoneId zone,
+            Long randomSeed) {
+        FilterClause filter = buildFilter(
+                query, favorite, hasNote, categoryId, categoryIds, collectionId, collectionIds, month, zone);
         long offset = (long) page * size;
         List<Object> pageParameters = new ArrayList<>(filter.parameters());
         String ordering = " ORDER BY p.saved_at DESC, p.id DESC";
@@ -94,7 +125,9 @@ public class PostLibraryService {
             Boolean favorite,
             Boolean hasNote,
             UUID categoryId,
+            UUID[] categoryIds,
             UUID collectionId,
+            UUID[] collectionIds,
             YearMonth month,
             ZoneId zone) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
@@ -122,15 +155,19 @@ public class PostLibraryService {
                     ? " AND EXISTS (SELECT 1 FROM post_notes n WHERE n.post_id = p.id)"
                     : " AND NOT EXISTS (SELECT 1 FROM post_notes n WHERE n.post_id = p.id)");
         }
-        if (categoryId != null) {
+        List<UUID> selectedCategoryIds = unionIds(categoryId, categoryIds);
+        if (!selectedCategoryIds.isEmpty()) {
             where.append(" AND EXISTS (SELECT 1 FROM post_categories pc "
-                    + "WHERE pc.post_id = p.id AND pc.category_id = ?)");
-            parameters.add(categoryId);
+                    + "WHERE pc.post_id = p.id AND pc.category_id IN ("
+                    + placeholders(selectedCategoryIds.size()) + "))");
+            parameters.addAll(selectedCategoryIds);
         }
-        if (collectionId != null) {
+        List<UUID> selectedCollectionIds = unionIds(collectionId, collectionIds);
+        if (!selectedCollectionIds.isEmpty()) {
             where.append(" AND EXISTS (SELECT 1 FROM collection_posts cp "
-                    + "WHERE cp.post_id = p.id AND cp.collection_id = ?)");
-            parameters.add(collectionId);
+                    + "WHERE cp.post_id = p.id AND cp.collection_id IN ("
+                    + placeholders(selectedCollectionIds.size()) + "))");
+            parameters.addAll(selectedCollectionIds);
         }
         if (month != null) {
             where.append(" AND p.saved_at >= ? AND p.saved_at < ?");
@@ -138,6 +175,27 @@ public class PostLibraryService {
             parameters.add(Timestamp.from(month.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant()));
         }
         return new FilterClause(where.toString(), List.copyOf(parameters));
+    }
+
+    private static List<UUID> unionIds(UUID singularId, UUID[] ids) {
+        Set<UUID> union = new LinkedHashSet<>();
+        if (singularId != null) {
+            union.add(singularId);
+        }
+        if (ids != null) {
+            for (UUID id : ids) {
+                if (id != null) {
+                    union.add(id);
+                }
+            }
+        }
+        return List.copyOf(union);
+    }
+
+    private static String placeholders(int count) {
+        return java.util.Collections.nCopies(count, "?")
+                .stream()
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     public Optional<PostDto> findPost(UUID id) {

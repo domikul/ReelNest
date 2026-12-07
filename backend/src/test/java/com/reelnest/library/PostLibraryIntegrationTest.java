@@ -273,6 +273,63 @@ class PostLibraryIntegrationTest {
     }
 
     @Test
+    void filtersByMultipleCategoryAndCollectionIdsUsingOrWithinEachGroup() throws Exception {
+        UUID categoryA = UUID.randomUUID();
+        UUID categoryB = UUID.randomUUID();
+        UUID categoryOther = UUID.randomUUID();
+        UUID collectionC = UUID.randomUUID();
+        UUID collectionD = UUID.randomUUID();
+        UUID collectionOther = UUID.randomUUID();
+
+        jdbcTemplate.update("INSERT INTO categories (id, name) VALUES (?, 'A'), (?, 'B'), (?, 'Other')",
+                categoryA, categoryB, categoryOther);
+        jdbcTemplate.update("INSERT INTO collections (id, name) VALUES (?, 'C'), (?, 'D'), (?, 'Other')",
+                collectionC, collectionD, collectionOther);
+
+        UUID bothAC = insertPost(101, "2026-04-01T00:00:00Z");
+        UUID bothBD = insertPost(102, "2026-04-02T00:00:00Z");
+        UUID categoryOnly = insertPost(103, "2026-04-03T00:00:00Z");
+        UUID collectionOnly = insertPost(104, "2026-04-04T00:00:00Z");
+
+        jdbcTemplate.update("INSERT INTO post_categories (post_id, category_id) VALUES (?, ?)", bothAC, categoryA);
+        jdbcTemplate.update("INSERT INTO post_categories (post_id, category_id) VALUES (?, ?)", bothBD, categoryB);
+        jdbcTemplate.update("INSERT INTO post_categories (post_id, category_id) VALUES (?, ?)", categoryOnly, categoryA);
+        jdbcTemplate.update("INSERT INTO post_categories (post_id, category_id) VALUES (?, ?)", collectionOnly, categoryOther);
+
+        jdbcTemplate.update("INSERT INTO collection_posts (collection_id, post_id) VALUES (?, ?)", collectionC, bothAC);
+        jdbcTemplate.update("INSERT INTO collection_posts (collection_id, post_id) VALUES (?, ?)", collectionD, bothBD);
+        jdbcTemplate.update("INSERT INTO collection_posts (collection_id, post_id) VALUES (?, ?)", collectionOther, categoryOnly);
+        jdbcTemplate.update("INSERT INTO collection_posts (collection_id, post_id) VALUES (?, ?)", collectionC, collectionOnly);
+
+        mockMvc.perform(get("/api/posts")
+                        .param("categoryIds", categoryA.toString(), categoryB.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3));
+
+        mockMvc.perform(get("/api/posts")
+                        .param("collectionIds", collectionC.toString(), collectionD.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(3));
+
+        mockMvc.perform(get("/api/posts")
+                        .param("categoryIds", categoryA.toString(), categoryB.toString())
+                        .param("collectionIds", collectionC.toString(), collectionD.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(bothBD.toString()))
+                .andExpect(jsonPath("$.items[1].id").value(bothAC.toString()));
+
+        mockMvc.perform(get("/api/posts")
+                        .param("categoryId", categoryA.toString())
+                        .param("categoryIds", categoryB.toString())
+                        .param("collectionId", collectionC.toString())
+                        .param("collectionIds", collectionD.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
+    @Test
     void validatesSearchAndFilterParameters() throws Exception {
         mockMvc.perform(get("/api/posts").param("q", "!!!"))
                 .andExpect(status().isBadRequest());
