@@ -65,6 +65,44 @@ Stop the database with `docker compose down`. Database data is kept in the
 `postgres_data` Docker volume; to remove that local data, run
 `docker compose down --volumes`.
 
+## Docker deployment
+
+The production Compose stack runs PostgreSQL, the Spring Boot API, and an Nginx
+container that serves the React build and proxies `/api` to the backend.
+
+Start it from the repository root:
+
+```sh
+POSTGRES_PASSWORD='replace-with-a-long-random-password' \
+WEB_PORT=8088 \
+docker compose up -d --build
+```
+
+Open <http://localhost:8088>. The public health endpoint is
+<http://localhost:8088/api/health>. PostgreSQL is internal to the Compose
+network and is not published as a host port.
+
+For Coolify, deploy this repository with the Docker Compose build pack and
+select `docker-compose.yml`. Set these environment variables in Coolify:
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | Yes | PostgreSQL and backend database password |
+| `POSTGRES_DB` | No | Database name, default `reelnest_dev` |
+| `POSTGRES_USER` | No | Database user, default `reelnest` |
+| `WEB_PORT` | No | Published host port, default `8088` |
+| `REELNEST_CORS_ALLOWED_ORIGINS` | No | Exact public origin(s), only if cross-origin access is required |
+
+Use Coolify's domain routing for service `web`, and point the domain at container
+port `80`. No separate public route is needed for `backend` or `db`. Because the
+Nginx container is the public entry point, the browser calls `/api` on the same
+origin and no separate frontend API URL is required.
+
+The Compose database volume persists imports and all library data across
+recreates. Back it up as a database volume or by using PostgreSQL dumps. The
+`Clean up data` action in ReelNest deletes application data but does not remove
+the PostgreSQL volume.
+
 ## Build and test
 
 Run backend tests and package the application:
