@@ -21,6 +21,7 @@ function App() {
   const [libraryRefreshKey, setLibraryRefreshKey] = useState(0)
   const [importPanelKey, setImportPanelKey] = useState(0)
   const [libraryCount, setLibraryCount] = useState<number | null | undefined>(undefined)
+  const [countVersion, setCountVersion] = useState(0)
   const [dataPanelOpen, setDataPanelOpen] = useState(false)
   const [lastImport, setLastImport] = useState<ImportSummary | null>(null)
 
@@ -45,7 +46,7 @@ function App() {
     return () => {
       active = false
     }
-  }, [libraryRefreshKey])
+  }, [libraryRefreshKey, countVersion])
 
   useEffect(() => {
     let active = true
@@ -182,7 +183,11 @@ function App() {
         </div>
       </section>
 
-      <LibraryView key={libraryRefreshKey} onOpenImport={handleOpenImport} />
+      <LibraryView
+        key={libraryRefreshKey}
+        onOpenImport={handleOpenImport}
+        onLibraryChanged={() => setCountVersion((value) => value + 1)}
+      />
 
       <footer className="footer">
         <span>ReelNest</span>

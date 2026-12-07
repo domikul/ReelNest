@@ -3,6 +3,7 @@ package com.reelnest.library;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.YearMonth;
@@ -143,6 +144,17 @@ public class PostLibraryService {
                 POST_MAPPER,
                 id);
         return posts.stream().findFirst();
+    }
+
+    @Transactional
+    public boolean deletePost(UUID id) {
+        boolean deleted = jdbcTemplate.update("DELETE FROM posts WHERE id = ?", id) > 0;
+        if (deleted) {
+            jdbcTemplate.update(
+                    "DELETE FROM watch_sessions s WHERE NOT EXISTS "
+                            + "(SELECT 1 FROM watch_session_posts sp WHERE sp.session_id = s.id)");
+        }
+        return deleted;
     }
 
     public boolean recordView(UUID id) {

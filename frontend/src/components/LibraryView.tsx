@@ -15,6 +15,7 @@ import type { UserCollection } from '../api/collections'
 import FavoriteButton from './FavoriteButton'
 import ExpandableCaption from './ExpandableCaption'
 import PageJump from './PageJump'
+import DeletePost from './DeletePost'
 import InstagramPostPreview from './InstagramPostPreview'
 import PostNoteEditor from './PostNoteEditor'
 import CategoryManager from './CategoryManager'
@@ -46,6 +47,7 @@ function isValidSearchQuery(value: string): boolean {
 
 interface LibraryViewProps {
   onOpenImport: () => void
+  onLibraryChanged: () => void
 }
 
 function formatSavedDate(value: string): string {
@@ -60,12 +62,14 @@ function PostDetails({
   postId,
   onBack,
   onFavoriteChanged,
+  onDeleted,
   navigationPostIds,
   onNavigatePost,
 }: {
   postId: string
   onBack: () => void
   onFavoriteChanged: (post: LibraryPost) => void
+  onDeleted: () => void
   navigationPostIds: string[]
   onNavigatePost: (postId: string) => void
 }) {
@@ -228,13 +232,6 @@ function PostDetails({
       )}
       {post && !loading && !error && (
         <article className="post-detail-card">
-          <div
-            className="post-preview post-detail-preview"
-            role="img"
-            aria-label="Post preview unavailable"
-          >
-            Preview unavailable
-          </div>
           <div className="post-detail-content">
             <p className="eyebrow">Saved post</p>
             <h2 id="post-details-title">Instagram post</h2>
@@ -256,31 +253,36 @@ function PostDetails({
                 <dd>Not available in this import</dd>
               </div>
             </dl>
-            <FavoriteButton
-              favorite={post.favorite}
-              busy={favoriteBusy}
-              error={favoriteError}
-              onToggle={() => void handleFavoriteToggle()}
-            />
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => setViewerOpen(true)}
-            >
-              Open post viewer
-            </button>
-            <PostNoteEditor postId={post.id} />
-            <PostCategoryEditor postId={post.id} />
-            <PostCollectionEditor postId={post.id} />
-            <a
-              className="original-post-link"
-              href={post.originalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Open original Instagram post
-              <span className="visually-hidden"> in a new tab</span>
-            </a>
+            <div className="post-detail-actions">
+              <FavoriteButton
+                favorite={post.favorite}
+                busy={favoriteBusy}
+                error={favoriteError}
+                onToggle={() => void handleFavoriteToggle()}
+              />
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => setViewerOpen(true)}
+              >
+                Open post viewer
+              </button>
+              <a
+                className="original-post-link"
+                href={post.originalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open original Instagram post
+                <span className="visually-hidden"> in a new tab</span>
+              </a>
+            </div>
+            <div className="post-detail-sections">
+              <PostNoteEditor postId={post.id} />
+              <PostCategoryEditor postId={post.id} />
+              <PostCollectionEditor postId={post.id} />
+            </div>
+            <DeletePost postId={post.id} onDeleted={onDeleted} />
           </div>
         </article>
       )}
@@ -288,7 +290,7 @@ function PostDetails({
   )
 }
 
-function LibraryView({ onOpenImport }: LibraryViewProps) {
+function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
   const [page, setPage] = useState(0)
   const [searchInput, setSearchInput] = useState('')
   const [searchError, setSearchError] = useState<string | null>(null)
@@ -328,6 +330,15 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
   function handleOpenPost(postId: string, contextPostIds: string[]) {
     setNavigationPostIds(contextPostIds)
     setSelectedPostId(postId)
+  }
+
+  function handlePostDeleted() {
+    setSelectedPostId(null)
+    if (page > 0 && libraryPage?.items.length === 1) {
+      setPage(page - 1)
+    }
+    setRetryCount((value) => value + 1)
+    onLibraryChanged()
   }
 
   function handleFavoriteChanged(updatedPost: LibraryPost) {
@@ -455,6 +466,7 @@ function LibraryView({ onOpenImport }: LibraryViewProps) {
           postId={selectedPostId}
           onBack={() => setSelectedPostId(null)}
           onFavoriteChanged={handleFavoriteChanged}
+          onDeleted={handlePostDeleted}
           navigationPostIds={navigationPostIds}
           onNavigatePost={setSelectedPostId}
         />

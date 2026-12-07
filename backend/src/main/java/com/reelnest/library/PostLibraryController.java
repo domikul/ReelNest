@@ -90,6 +90,14 @@ public class PostLibraryController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
+    @DeleteMapping("/{postId}")
+    public ResponseEntity<Void> deletePost(@PathVariable UUID postId) {
+        if (!postLibraryService.deletePost(postId)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/{postId}/view")
     public ResponseEntity<Void> recordView(@PathVariable UUID postId) {
         if (!postLibraryService.recordView(postId)) {

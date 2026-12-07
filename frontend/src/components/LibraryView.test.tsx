@@ -52,9 +52,9 @@ function libraryPage(
   }
 }
 
-function renderLibrary(onOpenImport = vi.fn()) {
-  render(<LibraryView onOpenImport={onOpenImport} />)
-  return { onOpenImport }
+function renderLibrary(onOpenImport = vi.fn(), onLibraryChanged = vi.fn()) {
+  render(<LibraryView onOpenImport={onOpenImport} onLibraryChanged={onLibraryChanged} />)
+  return { onOpenImport, onLibraryChanged }
 }
 
 describe('protected paginated library', () => {
@@ -399,9 +399,8 @@ describe('protected paginated library', () => {
     expect(originalLink).toHaveAttribute('href', firstPost.originalUrl)
     expect(originalLink).toHaveAttribute('target', '_blank')
     expect(originalLink).toHaveAttribute('rel', 'noopener noreferrer')
-    expect(screen.getByLabelText('Post preview unavailable')).toHaveTextContent(
-      'Preview unavailable',
-    )
+    expect(screen.queryByLabelText('Post preview unavailable')).not.toBeInTheDocument()
+    expect(screen.queryByText('Preview unavailable')).not.toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/posts/${firstPost.id}`,
       expect.objectContaining({ method: 'GET' }),
@@ -414,6 +413,153 @@ describe('protected paginated library', () => {
     expect(fetchMock.mock.calls.filter(([url, options]) =>
       String(url).endsWith('/view') && options?.method === 'PUT',
     )).toHaveLength(1)
+  })
+
+  it('does not delete a post when the confirmation is cancelled', async () => {
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts?')) {
+        return jsonResponse(libraryPage([firstPost]))
+      }
+      if (path.endsWith('/view')) {
+        return noContentResponse()
+      }
+      if (path.endsWith('/notes')) {
+        return jsonResponse({ postId: firstPost.id, note: null, updatedAt: null })
+      }
+      if (path.endsWith('/categories') || path.endsWith('/collections')) {
+        return jsonResponse([])
+      }
+      return jsonResponse(firstPost)
+    })
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'View post details' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete post' }))
+    expect(screen.getByRole('alertdialog', { name: 'Delete this post?' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Instagram post' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(false)
+  })
+
+  it('deletes a confirmed post, returns to the library, and no longer lists it', async () => {
+    let remaining = [firstPost, secondPost]
+    fetchMock.mockImplementation(async (input, options) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts?')) {
+        return jsonResponse(libraryPage(remaining))
+      }
+      if (path === `/api/posts/${firstPost.id}` && options?.method === 'DELETE') {
+        remaining = remaining.filter((post) => post.id !== firstPost.id)
+        return noContentResponse()
+      }
+      if (path.endsWith('/view')) {
+        return noContentResponse()
+      }
+      if (path.endsWith('/notes')) {
+        return jsonResponse({ postId: firstPost.id, note: null, updatedAt: null })
+      }
+      if (path.endsWith('/categories') || path.endsWith('/collections')) {
+        return jsonResponse([])
+      }
+      return jsonResponse(firstPost)
+    })
+    const user = userEvent.setup()
+    const { onLibraryChanged } = renderLibrary()
+
+    await user.click((await screen.findAllByRole('button', { name: 'View post details' }))[0])
+    await user.click(await screen.findByRole('button', { name: 'Delete post' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete post' }))
+
+    expect(await screen.findByRole('heading', { name: 'Saved posts' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getAllByRole('button', { name: 'View post details' })).toHaveLength(1),
+    )
+    expect(screen.queryByRole('heading', { name: 'Instagram post' })).not.toBeInTheDocument()
+    expect(screen.getByText('1 post')).toBeInTheDocument()
+    expect(onLibraryChanged).toHaveBeenCalledOnce()
+  })
+
+  it('goes back one page when the only post on the last page is deleted', async () => {
+    let lastPagePosts = [secondPost]
+    fetchMock.mockImplementation(async (input, options) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts?')) {
+        const params = new URL(`http://localhost${path}`).searchParams
+        return params.get('page') === '1'
+          ? jsonResponse(libraryPage(lastPagePosts, 1, lastPagePosts.length ? 21 : 20, lastPagePosts.length ? 2 : 1))
+          : jsonResponse(libraryPage([firstPost], 0, lastPagePosts.length ? 21 : 20, lastPagePosts.length ? 2 : 1))
+      }
+      if (path === `/api/posts/${secondPost.id}` && options?.method === 'DELETE') {
+        lastPagePosts = []
+        return noContentResponse()
+      }
+      if (path.endsWith('/view')) {
+        return noContentResponse()
+      }
+      if (path.endsWith('/notes')) {
+        return jsonResponse({ postId: secondPost.id, note: null, updatedAt: null })
+      }
+      if (path.endsWith('/categories') || path.endsWith('/collections')) {
+        return jsonResponse([])
+      }
+      return jsonResponse(secondPost)
+    })
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'Next' }))
+    await user.click(await screen.findByRole('button', { name: 'View post details' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete post' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete post' }))
+
+    await waitFor(() => {
+      const posts = fetchMock.mock.calls
+        .map(([url]) => new URL(`http://localhost${String(url)}`))
+        .filter((url) => url.pathname === '/api/posts')
+      expect(posts.at(-1)?.searchParams.get('page')).toBe('0')
+    })
+    expect(await screen.findByRole('button', { name: 'View post details' })).toBeInTheDocument()
+    expect(screen.queryByText('No posts on this page')).not.toBeInTheDocument()
+  })
+
+  it('keeps the post and shows a safe error when deleting fails', async () => {
+    fetchMock.mockImplementation(async (input, options) => {
+      const path = String(input)
+      if (path.startsWith('/api/posts?')) {
+        return jsonResponse(libraryPage([firstPost]))
+      }
+      if (options?.method === 'DELETE') {
+        return jsonResponse({ detail: 'Sensitive delete failure.' }, 503)
+      }
+      if (path.endsWith('/view')) {
+        return noContentResponse()
+      }
+      if (path.endsWith('/notes')) {
+        return jsonResponse({ postId: firstPost.id, note: null, updatedAt: null })
+      }
+      if (path.endsWith('/categories') || path.endsWith('/collections')) {
+        return jsonResponse([])
+      }
+      return jsonResponse(firstPost)
+    })
+    const user = userEvent.setup()
+    const { onLibraryChanged } = renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'View post details' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete post' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete post' }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The library service is unavailable. Please try again.',
+    )
+    expect(screen.queryByText('Sensitive delete failure.')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Instagram post' })).toBeInTheDocument()
+    expect(onLibraryChanged).not.toHaveBeenCalled()
   })
 
   it('shows imported captions and creators in the library and post viewer', async () => {

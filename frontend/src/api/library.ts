@@ -195,6 +195,22 @@ export async function getLibraryPost(postId: string): Promise<LibraryPost> {
   return payload
 }
 
+export async function deleteLibraryPost(postId: string): Promise<void> {
+  try {
+    const payload = await getJson(`/api/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    })
+    if (payload !== null) {
+      throw new LibraryApiError('The server returned an unexpected delete response.')
+    }
+  } catch (cause) {
+    if (cause instanceof LibraryApiError && cause.status === 404) {
+      return
+    }
+    throw cause
+  }
+}
+
 export async function recordPostView(postId: string): Promise<void> {
   const payload = await getJson(`/api/posts/${encodeURIComponent(postId)}/view`, {
     method: 'PUT',

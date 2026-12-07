@@ -106,7 +106,10 @@ The library's **Saved month** filter and **Random order** switch use these.
 `GET /api/imports/latest` returns the most recent finished import (or 204 when
 there is none); the **Manage data** panel shows when the last file was uploaded
 and how many posts it added and updated.
-`GET /api/posts/{id}` for details, and
+`GET /api/posts/{id}` for details, `DELETE /api/posts/{id}` to permanently remove
+a post together with its favorite, note, category, collection and watch-session
+entries (watch sessions left empty are removed; a later import of an export that
+still contains the post adds it again), and
 `PUT /api/posts/{id}/favorite` with `{"favorite":true}` or
 `{"favorite":false}` to set favorite state idempotently. Current imported
 records provide the saved date, original Instagram URL, caption, and creator

@@ -464,6 +464,55 @@ class PostLibraryIntegrationTest {
     }
 
     @Test
+    void deletesAPostWithItsPersonalDataAndRemovesEmptiedWatchSessions() throws Exception {
+        UUID postId = insertPost(1, "2026-01-01T00:00:00Z");
+        UUID otherPostId = insertPost(2, "2026-01-02T00:00:00Z");
+        setFavorite(postId, true).andExpect(status().isOk());
+        recordView(postId).andExpect(status().isNoContent());
+        setNote(postId, "Synthetic note").andExpect(status().isOk());
+        UUID categoryId = UUID.randomUUID();
+        UUID collectionId = UUID.randomUUID();
+        UUID sharedSessionId = UUID.randomUUID();
+        UUID soloSessionId = UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO categories (id, name) VALUES (?, 'Synthetic category')", categoryId);
+        jdbcTemplate.update("INSERT INTO post_categories (post_id, category_id) VALUES (?, ?)", postId, categoryId);
+        jdbcTemplate.update("INSERT INTO collections (id, name) VALUES (?, 'Synthetic collection')", collectionId);
+        jdbcTemplate.update(
+                "INSERT INTO collection_posts (collection_id, post_id) VALUES (?, ?)", collectionId, postId);
+        jdbcTemplate.update("INSERT INTO watch_sessions (id, name) VALUES (?, 'Shared')", sharedSessionId);
+        jdbcTemplate.update("INSERT INTO watch_sessions (id, name) VALUES (?, 'Solo')", soloSessionId);
+        jdbcTemplate.update(
+                "INSERT INTO watch_session_posts (session_id, post_id, sort_order) VALUES (?, ?, 0), (?, ?, 1)",
+                sharedSessionId, postId, sharedSessionId, otherPostId);
+        jdbcTemplate.update(
+                "INSERT INTO watch_session_posts (session_id, post_id, sort_order) VALUES (?, ?, 0)",
+                soloSessionId, postId);
+
+        mockMvc.perform(delete("/api/posts/{postId}", postId))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/posts/{postId}", postId)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/posts"))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(otherPostId.toString()));
+        for (String table : List.of(
+                "post_favorites", "post_notes", "post_view_history", "post_categories", "collection_posts")) {
+            assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class), table);
+        }
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM categories", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM collections", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM watch_session_posts WHERE session_id = ?", Integer.class, sharedSessionId));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM watch_sessions", Integer.class));
+
+        mockMvc.perform(delete("/api/posts/{postId}", postId))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/posts/{postId}", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM posts", Integer.class));
+    }
+
+    @Test
     void rejectsInvalidPagination() throws Exception {
         mockMvc.perform(get("/api/posts").param("page", "-1"))
                 .andExpect(status().isBadRequest());
