@@ -11,12 +11,10 @@ import {
 import type { Category } from '../api/categories'
 
 interface CategoryManagerProps {
-  csrfToken: string
   onBack: () => void
-  onSessionExpired: () => void
 }
 
-function CategoryManager({ csrfToken, onBack, onSessionExpired }: CategoryManagerProps) {
+function CategoryManager({ onBack }: CategoryManagerProps) {
   const [categories, setCategories] = useState<Category[]>([])
   const [newName, setNewName] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -42,10 +40,6 @@ function CategoryManager({ csrfToken, onBack, onSessionExpired }: CategoryManage
         if (!active) {
           return
         }
-        if (cause instanceof CategoryApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
         setLoadError(
           cause instanceof CategoryApiError
             ? cause.message
@@ -61,13 +55,9 @@ function CategoryManager({ csrfToken, onBack, onSessionExpired }: CategoryManage
     return () => {
       active = false
     }
-  }, [retryCount, onSessionExpired])
+  }, [retryCount])
 
   function reportActionError(cause: unknown, fallback: string) {
-    if (cause instanceof CategoryApiError && (cause.status === 401 || cause.status === 403)) {
-      onSessionExpired()
-      return
-    }
     setActionError(cause instanceof CategoryApiError ? cause.message : fallback)
   }
 
@@ -79,7 +69,7 @@ function CategoryManager({ csrfToken, onBack, onSessionExpired }: CategoryManage
     setBusy(true)
     setActionError(null)
     try {
-      const category = await createCategory(newName, csrfToken)
+      const category = await createCategory(newName)
       setCategories((existing) =>
         [...existing, category].sort((left, right) => left.name.localeCompare(right.name)),
       )
@@ -105,7 +95,7 @@ function CategoryManager({ csrfToken, onBack, onSessionExpired }: CategoryManage
     setBusy(true)
     setActionError(null)
     try {
-      const updated = await updateCategory(categoryId, editingName, csrfToken)
+      const updated = await updateCategory(categoryId, editingName)
       setCategories((existing) =>
         existing
           .map((category) => category.id === categoryId ? updated : category)
@@ -127,7 +117,7 @@ function CategoryManager({ csrfToken, onBack, onSessionExpired }: CategoryManage
     setBusy(true)
     setActionError(null)
     try {
-      await deleteCategory(categoryId, csrfToken)
+      await deleteCategory(categoryId)
       setCategories((existing) => existing.filter((category) => category.id !== categoryId))
       if (editingId === categoryId) {
         setEditingId(null)

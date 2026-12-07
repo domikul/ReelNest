@@ -15,18 +15,8 @@ import type { LibraryPost } from '../api/library'
 import PostViewer from './PostViewer'
 
 interface WatchSessionManagerProps {
-  csrfToken: string
   availablePosts: LibraryPost[]
   onBack: () => void
-  onSessionExpired: () => void
-  onViewRecorded: () => void
-}
-
-function isSessionExpired(cause: unknown): boolean {
-  return (
-    (cause instanceof WatchSessionApiError || cause instanceof LibraryApiError) &&
-    (cause.status === 401 || cause.status === 403)
-  )
 }
 
 function getErrorMessage(cause: unknown, fallback: string): string {
@@ -40,11 +30,8 @@ function formatCreatedAt(value: string): string {
 }
 
 function WatchSessionManager({
-  csrfToken,
   availablePosts,
   onBack,
-  onSessionExpired,
-  onViewRecorded,
 }: WatchSessionManagerProps) {
   const [sessions, setSessions] = useState<WatchSessionSummary[]>([])
   const [selectedPostIds, setSelectedPostIds] = useState<string[]>([])
@@ -81,10 +68,6 @@ function WatchSessionManager({
         if (!active) {
           return
         }
-        if (isSessionExpired(cause)) {
-          onSessionExpired()
-          return
-        }
         setSessionsError(getErrorMessage(cause, 'Watch sessions could not be loaded. Please retry.'))
       })
       .finally(() => {
@@ -96,7 +79,7 @@ function WatchSessionManager({
     return () => {
       active = false
     }
-  }, [sessionsRetryCount, onSessionExpired])
+  }, [sessionsRetryCount])
 
   useEffect(() => {
     if (!activeSession || !currentPost) {
@@ -104,23 +87,14 @@ function WatchSessionManager({
     }
     let active = true
     setViewTrackingError(null)
-    recordPostView(currentPost.id, csrfToken)
-      .then(() => {
-        if (active) {
-          onViewRecorded()
-        }
-      })
+    recordPostView(currentPost.id)
       .catch((cause: unknown) => {
         if (!active) {
           return
         }
-        if (isSessionExpired(cause)) {
-          onSessionExpired()
-          return
-        }
         setViewTrackingError(getErrorMessage(
           cause,
-          'This post could not be added to Recently Watched. Please retry.',
+          'This post could not be added to your watch history. Please retry.',
         ))
       })
 
@@ -130,10 +104,7 @@ function WatchSessionManager({
   }, [
     activeSession?.id,
     activeSession?.currentPosition,
-    csrfToken,
     currentPost?.id,
-    onSessionExpired,
-    onViewRecorded,
     viewRetryCount,
   ])
 
@@ -148,18 +119,13 @@ function WatchSessionManager({
       const session = await createWatchSession(
         name,
         orderedSelectedPosts.map((post) => post.id),
-        csrfToken,
       )
       setSessions((existing) => [session, ...existing.filter((item) => item.id !== session.id)])
       setName('')
       setSelectedPostIds([])
       setActiveSession(session)
     } catch (cause) {
-      if (isSessionExpired(cause)) {
-        onSessionExpired()
-      } else {
-        setActionError(getErrorMessage(cause, 'The watch session could not be created. Please retry.'))
-      }
+      setActionError(getErrorMessage(cause, 'The watch session could not be created. Please retry.'))
     } finally {
       setCreating(false)
     }
@@ -174,11 +140,7 @@ function WatchSessionManager({
     try {
       setActiveSession(await getWatchSession(sessionId))
     } catch (cause) {
-      if (isSessionExpired(cause)) {
-        onSessionExpired()
-      } else {
-        setActionError(getErrorMessage(cause, 'The watch session could not be opened. Please retry.'))
-      }
+      setActionError(getErrorMessage(cause, 'The watch session could not be opened. Please retry.'))
     } finally {
       setOpeningSessionId(null)
     }
@@ -192,48 +154,30 @@ function WatchSessionManager({
     if (position < 0 || Math.abs(position - activeSession.currentPosition) !== 1) {
       throw new Error('The requested post is not adjacent in this watch session.')
     }
-    try {
-      const updated = await updateWatchSessionProgress(activeSession.id, position, csrfToken)
-      setActiveSession(updated)
-      setSessions((existing) => existing.map((session) => session.id === updated.id
-        ? {
-            ...session,
-            currentPosition: updated.currentPosition,
-            completedAt: updated.completedAt,
-          }
-        : session))
-    } catch (cause) {
-      if (isSessionExpired(cause)) {
-        onSessionExpired()
-      }
-      throw cause
-    }
+    const updated = await updateWatchSessionProgress(activeSession.id, position)
+    setActiveSession(updated)
+    setSessions((existing) => existing.map((session) => session.id === updated.id
+      ? {
+          ...session,
+          currentPosition: updated.currentPosition,
+          completedAt: updated.completedAt,
+        }
+      : session))
   }
 
   async function handleCompleteSession() {
     if (!activeSession) {
       throw new Error('No watch session is open.')
     }
-    try {
-      const updated = await updateWatchSessionProgress(
-        activeSession.id,
-        activeSession.postCount,
-        csrfToken,
-      )
-      setActiveSession(updated)
-      setSessions((existing) => existing.map((session) => session.id === updated.id
-        ? {
-            ...session,
-            currentPosition: updated.currentPosition,
-            completedAt: updated.completedAt,
-          }
-        : session))
-    } catch (cause) {
-      if (isSessionExpired(cause)) {
-        onSessionExpired()
-      }
-      throw cause
-    }
+    const updated = await updateWatchSessionProgress(activeSession.id, activeSession.postCount)
+    setActiveSession(updated)
+    setSessions((existing) => existing.map((session) => session.id === updated.id
+      ? {
+          ...session,
+          currentPosition: updated.currentPosition,
+          completedAt: updated.completedAt,
+        }
+      : session))
   }
 
   async function handleReviewSession() {
@@ -241,7 +185,7 @@ function WatchSessionManager({
       return
     }
     try {
-      const updated = await updateWatchSessionProgress(activeSession.id, 0, csrfToken)
+      const updated = await updateWatchSessionProgress(activeSession.id, 0)
       setActiveSession(updated)
       setSessions((existing) => existing.map((session) => session.id === updated.id
         ? {
@@ -251,11 +195,7 @@ function WatchSessionManager({
           }
         : session))
     } catch (cause) {
-      if (isSessionExpired(cause)) {
-        onSessionExpired()
-      } else {
-        setActionError(getErrorMessage(cause, 'Session progress could not be reset. Please retry.'))
-      }
+      setActionError(getErrorMessage(cause, 'Session progress could not be reset. Please retry.'))
     }
   }
 

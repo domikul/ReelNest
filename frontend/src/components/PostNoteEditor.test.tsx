@@ -5,7 +5,6 @@ import PostNoteEditor from './PostNoteEditor'
 
 const fetchMock = vi.fn<typeof fetch>()
 const postId = '00000000-0000-0000-0000-000000000001'
-const csrfToken = 'synthetic-csrf-token'
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -22,15 +21,8 @@ function noteResponse(note: string | null) {
   }
 }
 
-function renderEditor(onSessionExpired = vi.fn()) {
-  render(
-    <PostNoteEditor
-      postId={postId}
-      csrfToken={csrfToken}
-      onSessionExpired={onSessionExpired}
-    />,
-  )
-  return onSessionExpired
+function renderEditor() {
+  render(<PostNoteEditor postId={postId} />)
 }
 
 describe('personal post notes', () => {
@@ -44,7 +36,7 @@ describe('personal post notes', () => {
     vi.unstubAllGlobals()
   })
 
-  it('creates, displays, edits, and removes a note through the authenticated API', async () => {
+  it('creates, displays, edits, and removes a note through the API', async () => {
     let savedNote: string | null = null
     fetchMock.mockImplementation(async (_input, options) => {
       if (options?.method === 'PUT') {
@@ -88,10 +80,8 @@ describe('personal post notes', () => {
       'DELETE',
     ])
     expect(noteRequests[1][1]).toEqual(expect.objectContaining({
-      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': csrfToken,
       },
     }))
   })
@@ -120,16 +110,8 @@ describe('personal post notes', () => {
     expect(await screen.findByText('retryable note')).toBeInTheDocument()
   })
 
-  it('blocks blank notes and returns to sign-in when the note API rejects the session', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ detail: 'Sensitive response.' }, 401))
-    const onSessionExpired = renderEditor()
-
-    expect(await screen.findByRole('heading', { name: 'Personal note' })).toBeInTheDocument()
-    expect(onSessionExpired).toHaveBeenCalledOnce()
-    expect(screen.queryByText('Sensitive response.')).not.toBeInTheDocument()
-
+  it('blocks blank notes', async () => {
     fetchMock.mockResolvedValue(jsonResponse(noteResponse(null)))
-    cleanup()
     renderEditor()
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Add note' }))

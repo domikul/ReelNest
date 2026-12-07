@@ -7,10 +7,6 @@ export interface LibraryPost {
   caption: string | null
 }
 
-export interface RecentlyWatchedPost extends LibraryPost {
-  lastViewedAt: string
-}
-
 export interface LibraryPostNote {
   postId: string
   note: string | null
@@ -82,15 +78,6 @@ function isLibraryPost(value: unknown): value is LibraryPost {
   )
 }
 
-function isRecentlyWatchedPost(value: unknown): value is RecentlyWatchedPost {
-  return (
-    isLibraryPost(value) &&
-    isObject(value) &&
-    typeof value.lastViewedAt === 'string' &&
-    Number.isFinite(Date.parse(value.lastViewedAt))
-  )
-}
-
 function isLibraryPage(value: unknown, expectedPage: number, expectedSize: number): value is LibraryPage {
   return (
     isObject(value) &&
@@ -112,7 +99,6 @@ async function getJson(path: string, options?: RequestInit): Promise<unknown> {
     response = await fetch(path, {
       ...options,
       method: options?.method ?? 'GET',
-      credentials: 'include',
       cache: 'no-store',
     })
   } catch {
@@ -120,9 +106,6 @@ async function getJson(path: string, options?: RequestInit): Promise<unknown> {
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new LibraryApiError('Your session has expired. Sign in again to continue.', 401)
-    }
     if (response.status === 404) {
       throw new LibraryApiError('This saved post is no longer available.', 404)
     }
@@ -178,21 +161,9 @@ export async function getLibraryPost(postId: string): Promise<LibraryPost> {
   return payload
 }
 
-export async function getRecentlyWatchedPosts(size = 8): Promise<RecentlyWatchedPost[]> {
-  if (!Number.isSafeInteger(size) || size < 1 || size > 20) {
-    throw new LibraryApiError('Recently watched size must be between 1 and 20.', 400)
-  }
-  const payload = await getJson(`/api/posts/recently-watched?size=${size}`)
-  if (!Array.isArray(payload) || payload.length > size || !payload.every(isRecentlyWatchedPost)) {
-    throw new LibraryApiError('The server returned an unexpected recently watched response.')
-  }
-  return payload
-}
-
-export async function recordPostView(postId: string, csrfToken: string): Promise<void> {
+export async function recordPostView(postId: string): Promise<void> {
   const payload = await getJson(`/api/posts/${encodeURIComponent(postId)}/view`, {
     method: 'PUT',
-    headers: { 'X-CSRF-TOKEN': csrfToken },
   })
   if (payload !== null) {
     throw new LibraryApiError('The server returned an unexpected view response.')
@@ -202,13 +173,11 @@ export async function recordPostView(postId: string, csrfToken: string): Promise
 export async function setLibraryPostFavorite(
   postId: string,
   favorite: boolean,
-  csrfToken: string,
 ): Promise<LibraryPost> {
   const payload = await getJson(`/api/posts/${encodeURIComponent(postId)}/favorite`, {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': csrfToken,
     },
     body: JSON.stringify({ favorite }),
   })
@@ -245,7 +214,6 @@ export async function getLibraryPostNote(postId: string): Promise<LibraryPostNot
 export async function saveLibraryPostNote(
   postId: string,
   note: string,
-  csrfToken: string,
 ): Promise<LibraryPostNote> {
   if (note.trim().length === 0 || note.length > MAX_NOTE_LENGTH) {
     throw new LibraryApiError('A note must contain text and be no longer than 5,000 characters.', 400)
@@ -256,7 +224,6 @@ export async function saveLibraryPostNote(
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': csrfToken,
       },
       body: JSON.stringify({ note }),
     })
@@ -272,12 +239,9 @@ export async function saveLibraryPostNote(
   return payload
 }
 
-export async function deleteLibraryPostNote(postId: string, csrfToken: string): Promise<void> {
+export async function deleteLibraryPostNote(postId: string): Promise<void> {
   const payload = await getJson(`/api/posts/${encodeURIComponent(postId)}/notes`, {
     method: 'DELETE',
-    headers: {
-      'X-CSRF-TOKEN': csrfToken,
-    },
   })
   if (payload !== null) {
     throw new LibraryApiError('The server returned an unexpected note response.')

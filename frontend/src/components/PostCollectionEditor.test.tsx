@@ -5,7 +5,6 @@ import PostCollectionEditor from './PostCollectionEditor'
 
 const fetchMock = vi.fn<typeof fetch>()
 const postId = '00000000-0000-0000-0000-000000000001'
-const csrfToken = 'synthetic-csrf-token'
 const firstCollection = {
   id: '00000000-0000-0000-0000-000000000021',
   name: 'Synthetic one',
@@ -28,15 +27,8 @@ function jsonResponse(payload: unknown, status = 200): Response {
   })
 }
 
-function renderEditor(onSessionExpired = vi.fn()) {
-  render(
-    <PostCollectionEditor
-      postId={postId}
-      csrfToken={csrfToken}
-      onSessionExpired={onSessionExpired}
-    />,
-  )
-  return onSessionExpired
+function renderEditor() {
+  render(<PostCollectionEditor postId={postId} />)
 }
 
 describe('post collection memberships', () => {
@@ -81,10 +73,7 @@ describe('post collection memberships', () => {
       ([, options]) => options?.method === 'PUT' || options?.method === 'DELETE',
     )
     expect(mutationRequests.map(([, options]) => options?.method)).toEqual(['PUT', 'DELETE'])
-    expect(mutationRequests[0][1]).toEqual(expect.objectContaining({
-      credentials: 'include',
-      headers: { 'X-CSRF-TOKEN': csrfToken },
-    }))
+    expect(mutationRequests[0][1]).toEqual(expect.objectContaining({ method: 'PUT' }))
   })
 
   it('keeps membership unchanged and allows retry when saving fails', async () => {
@@ -109,14 +98,5 @@ describe('post collection memberships', () => {
     expect(checkbox).not.toBeChecked()
     expect(screen.queryByText('Synthetic private response.')).not.toBeInTheDocument()
     expect(checkbox).toBeEnabled()
-  })
-
-  it('returns to sign-in when collection access expires', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ detail: 'Sensitive response.' }, 401))
-    const onSessionExpired = renderEditor()
-
-    expect(await screen.findByRole('heading', { name: 'Collections' })).toBeInTheDocument()
-    expect(onSessionExpired).toHaveBeenCalledOnce()
-    expect(screen.queryByText('Sensitive response.')).not.toBeInTheDocument()
   })
 })

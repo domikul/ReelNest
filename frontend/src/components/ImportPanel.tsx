@@ -82,12 +82,10 @@ function ImportResult({ summary }: { summary: ImportSummary }) {
 }
 
 interface ImportPanelProps {
-  csrfToken: string
-  onSessionExpired: () => void
   onImportComplete: () => void
 }
 
-function ImportPanel({ csrfToken, onSessionExpired, onImportComplete }: ImportPanelProps) {
+function ImportPanel({ onImportComplete }: ImportPanelProps) {
   const [file, setFile] = useState<File | null>(null)
   const [summary, setSummary] = useState<ImportSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -136,7 +134,7 @@ function ImportPanel({ csrfToken, onSessionExpired, onImportComplete }: ImportPa
     setSummary(null)
 
     try {
-      const result = await uploadSavedPosts(file, csrfToken)
+      const result = await uploadSavedPosts(file)
       setSummary(result)
       onImportComplete()
       setFile(null)
@@ -144,13 +142,6 @@ function ImportPanel({ csrfToken, onSessionExpired, onImportComplete }: ImportPa
         fileInputRef.current.value = ''
       }
     } catch (cause) {
-      if (
-        cause instanceof ImportApiError &&
-        (cause.status === 401 || cause.status === 403)
-      ) {
-        onSessionExpired()
-        return
-      }
       setError(
         cause instanceof ImportApiError
           ? cause.message

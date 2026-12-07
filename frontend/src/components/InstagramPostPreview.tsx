@@ -54,6 +54,13 @@ function InstagramPostPreview({ originalUrl }: { originalUrl: string }) {
   }, [embedUrl])
 
   const previewUnavailable = status === 'unavailable'
+  const statusMessage = !safeOriginalUrl
+    ? 'A safe Instagram preview is not available for this URL.'
+    : !embedUrl
+      ? 'This Instagram URL does not support an embed.'
+      : previewUnavailable
+        ? 'The Instagram preview is unavailable or blocked.'
+        : null
 
   return (
     <>
@@ -77,30 +84,13 @@ function InstagramPostPreview({ originalUrl }: { originalUrl: string }) {
           <p>Instagram preview unavailable</p>
         )}
       </div>
-      <div className="post-preview-footer">
-        <p className="post-preview-status" role="status">
-          {!safeOriginalUrl
-            ? 'A safe Instagram preview is not available for this URL.'
-            : !embedUrl
-              ? 'This Instagram URL does not support an embed.'
-              : previewUnavailable
-                ? 'The Instagram preview is unavailable or blocked.'
-                : status === 'requested'
-                  ? 'Instagram responded to the preview request. If the post is not visible, open the original.'
-                  : 'The Instagram preview loads when this card nears the screen.'}
-        </p>
-        {safeOriginalUrl && (
-          <a
-            className="post-preview-link"
-            href={safeOriginalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Open original on Instagram
-            <span className="visually-hidden"> in a new tab</span>
-          </a>
-        )}
-      </div>
+      {statusMessage && (
+        <div className="post-preview-footer">
+          <p className="post-preview-status" role="status">
+            {statusMessage}
+          </p>
+        </div>
+      )}
     </>
   )
 }

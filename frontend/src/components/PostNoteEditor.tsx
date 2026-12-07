@@ -10,11 +10,9 @@ import {
 
 interface PostNoteEditorProps {
   postId: string
-  csrfToken: string
-  onSessionExpired: () => void
 }
 
-function PostNoteEditor({ postId, csrfToken, onSessionExpired }: PostNoteEditorProps) {
+function PostNoteEditor({ postId }: PostNoteEditorProps) {
   const [note, setNote] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [loading, setLoading] = useState(true)
@@ -40,10 +38,6 @@ function PostNoteEditor({ postId, csrfToken, onSessionExpired }: PostNoteEditorP
         if (!active) {
           return
         }
-        if (cause instanceof LibraryApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
         setLoadError(
           cause instanceof LibraryApiError
             ? cause.message
@@ -59,13 +53,9 @@ function PostNoteEditor({ postId, csrfToken, onSessionExpired }: PostNoteEditorP
     return () => {
       active = false
     }
-  }, [postId, retryCount, onSessionExpired])
+  }, [postId, retryCount])
 
   function reportActionError(cause: unknown, fallback: string) {
-    if (cause instanceof LibraryApiError && (cause.status === 401 || cause.status === 403)) {
-      onSessionExpired()
-      return
-    }
     setActionError(cause instanceof LibraryApiError ? cause.message : fallback)
   }
 
@@ -77,7 +67,7 @@ function PostNoteEditor({ postId, csrfToken, onSessionExpired }: PostNoteEditorP
     setBusy(true)
     setActionError(null)
     try {
-      const result = await saveLibraryPostNote(postId, draft, csrfToken)
+      const result = await saveLibraryPostNote(postId, draft)
       setNote(result.note)
       setDraft(result.note ?? '')
       setEditing(false)
@@ -95,7 +85,7 @@ function PostNoteEditor({ postId, csrfToken, onSessionExpired }: PostNoteEditorP
     setBusy(true)
     setActionError(null)
     try {
-      await deleteLibraryPostNote(postId, csrfToken)
+      await deleteLibraryPostNote(postId)
       setNote(null)
       setDraft('')
     } catch (cause) {

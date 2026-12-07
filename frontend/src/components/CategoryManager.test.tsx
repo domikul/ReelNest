@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CategoryManager from './CategoryManager'
 
 const fetchMock = vi.fn<typeof fetch>()
-const csrfToken = 'synthetic-csrf-token'
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -22,15 +21,9 @@ function category(id: string, name: string) {
   }
 }
 
-function renderManager(onSessionExpired = vi.fn(), onBack = vi.fn()) {
-  render(
-    <CategoryManager
-      csrfToken={csrfToken}
-      onSessionExpired={onSessionExpired}
-      onBack={onBack}
-    />,
-  )
-  return { onSessionExpired, onBack }
+function renderManager(onBack = vi.fn()) {
+  render(<CategoryManager onBack={onBack} />)
+  return { onBack }
 }
 
 describe('category management', () => {
@@ -44,7 +37,7 @@ describe('category management', () => {
     vi.unstubAllGlobals()
   })
 
-  it('creates, lists, renames, and deletes categories using the protected API', async () => {
+  it('creates, lists, renames, and deletes categories using the API', async () => {
     const categories: ReturnType<typeof category>[] = []
     fetchMock.mockImplementation(async (input, options) => {
       const path = String(input)
@@ -92,10 +85,8 @@ describe('category management', () => {
       'DELETE',
     ])
     expect(mutatingRequests[0][1]).toEqual(expect.objectContaining({
-      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': csrfToken,
       },
       body: '{"name":"Synthetic ideas"}',
     }))
@@ -122,7 +113,7 @@ describe('category management', () => {
     expect(screen.getByRole('textbox', { name: 'New category name' })).toHaveValue('Duplicate')
   })
 
-  it('retries a failed category load and expires unauthorized sessions', async () => {
+  it('retries a failed category load', async () => {
     fetchMock
       .mockRejectedValueOnce(new Error('Synthetic private data.'))
       .mockResolvedValueOnce(jsonResponse([]))
@@ -135,12 +126,5 @@ describe('category management', () => {
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('No categories yet. Create one to organize saved posts.'))
       .toBeInTheDocument()
-
-    cleanup()
-    fetchMock.mockResolvedValue(jsonResponse({ detail: 'Sensitive response.' }, 401))
-    const { onSessionExpired } = renderManager()
-    expect(await screen.findByRole('heading', { name: 'Manage categories' })).toBeInTheDocument()
-    expect(onSessionExpired).toHaveBeenCalledOnce()
-    expect(screen.queryByText('Sensitive response.')).not.toBeInTheDocument()
   })
 })

@@ -38,15 +38,8 @@ async function selectFile(file = savedPostsFile()) {
   return file
 }
 
-function renderImportPanel(onSessionExpired = vi.fn(), onImportComplete = vi.fn()) {
-  render(
-    <ImportPanel
-      csrfToken="test-csrf-token"
-      onSessionExpired={onSessionExpired}
-      onImportComplete={onImportComplete}
-    />,
-  )
-  return onSessionExpired
+function renderImportPanel(onImportComplete = vi.fn()) {
+  render(<ImportPanel onImportComplete={onImportComplete} />)
 }
 
 describe('Instagram saved-post import flow', () => {
@@ -63,7 +56,7 @@ describe('Instagram saved-post import flow', () => {
   it('uploads the selected file and displays all summary counts and safe item errors', async () => {
     fetchMock.mockResolvedValue(jsonResponse(partialSummary))
     const onImportComplete = vi.fn()
-    renderImportPanel(vi.fn(), onImportComplete)
+    renderImportPanel(onImportComplete)
 
     const file = await selectFile()
     await userEvent.click(screen.getByRole('button', { name: 'Import saved posts' }))
@@ -85,8 +78,6 @@ describe('Instagram saved-post import flow', () => {
     const [url, options] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/imports')
     expect(options?.method).toBe('POST')
-    expect(options?.headers).toEqual({ 'X-CSRF-TOKEN': 'test-csrf-token' })
-    expect(options?.credentials).toBe('include')
     expect(options?.body).toBeInstanceOf(FormData)
     expect((options?.body as FormData).get('file')).toBe(file)
     expect((options?.body as FormData).get('timeZone')).toBe(
@@ -164,14 +155,4 @@ describe('Instagram saved-post import flow', () => {
     expect(screen.queryByText('Untrusted network error text.')).not.toBeInTheDocument()
   })
 
-  it('hands expired or invalidated sessions back to the sign-in flow', async () => {
-    const onSessionExpired = renderImportPanel()
-    fetchMock.mockResolvedValue(jsonResponse({ detail: 'Private server detail.' }, 401))
-
-    await selectFile()
-    await userEvent.click(screen.getByRole('button', { name: 'Import saved posts' }))
-
-    expect(onSessionExpired).toHaveBeenCalledOnce()
-    expect(screen.queryByText('Private server detail.')).not.toBeInTheDocument()
-  })
 })

@@ -44,7 +44,6 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
     response = await fetch(path, {
       ...options,
       method: options?.method ?? 'GET',
-      credentials: 'include',
       cache: 'no-store',
     })
   } catch {
@@ -52,12 +51,6 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new CategoryApiError('Your session has expired. Sign in again to continue.', 401)
-    }
-    if (response.status === 403) {
-      throw new CategoryApiError('Your session is no longer authorized. Sign in again to continue.', 403)
-    }
     if (response.status === 404) {
       throw new CategoryApiError('The post or category is no longer available.', 404)
     }
@@ -114,12 +107,11 @@ function normalizeName(name: string): string {
   return normalized
 }
 
-function csrfJson(csrfToken: string, method: 'POST' | 'PUT', body?: string): RequestInit {
+function jsonRequest(method: 'POST' | 'PUT', body?: string): RequestInit {
   return {
     method,
     headers: {
       'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': csrfToken,
     },
     ...(body === undefined ? {} : { body }),
   }
@@ -129,22 +121,18 @@ export async function getCategories(): Promise<Category[]> {
   return validateCategoryList(await requestJson('/api/categories'))
 }
 
-export async function createCategory(name: string, csrfToken: string): Promise<Category> {
+export async function createCategory(name: string): Promise<Category> {
   const payload = await requestJson(
     '/api/categories',
-    csrfJson(csrfToken, 'POST', JSON.stringify({ name: normalizeName(name) })),
+    jsonRequest('POST', JSON.stringify({ name: normalizeName(name) })),
   )
   return validateCategory(payload)
 }
 
-export async function updateCategory(
-  categoryId: string,
-  name: string,
-  csrfToken: string,
-): Promise<Category> {
+export async function updateCategory(categoryId: string, name: string): Promise<Category> {
   const payload = await requestJson(
     `/api/categories/${encodeURIComponent(categoryId)}`,
-    csrfJson(csrfToken, 'PUT', JSON.stringify({ name: normalizeName(name) })),
+    jsonRequest('PUT', JSON.stringify({ name: normalizeName(name) })),
   )
   const category = validateCategory(payload)
   if (category.id !== categoryId) {
@@ -153,10 +141,9 @@ export async function updateCategory(
   return category
 }
 
-export async function deleteCategory(categoryId: string, csrfToken: string): Promise<void> {
+export async function deleteCategory(categoryId: string): Promise<void> {
   const payload = await requestJson(`/api/categories/${encodeURIComponent(categoryId)}`, {
     method: 'DELETE',
-    headers: { 'X-CSRF-TOKEN': csrfToken },
   })
   if (payload !== null) {
     throw new CategoryApiError('The server returned an unexpected category response.')
@@ -173,12 +160,10 @@ export async function setPostCategory(
   postId: string,
   categoryId: string,
   assigned: boolean,
-  csrfToken: string,
 ): Promise<Category[]> {
   const path = `/api/posts/${encodeURIComponent(postId)}/categories/${encodeURIComponent(categoryId)}`
   const payload = await requestJson(path, {
     method: assigned ? 'PUT' : 'DELETE',
-    headers: { 'X-CSRF-TOKEN': csrfToken },
   })
   const categories = validateCategoryList(payload)
   if (categories.some((category) => category.id === categoryId) !== assigned) {

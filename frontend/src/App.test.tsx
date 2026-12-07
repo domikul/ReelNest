@@ -1,17 +1,11 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
 const fetchMock = vi.fn<typeof fetch>()
-let loggedIn = false
-let activeUsername: string | null = null
-let rejectLogin = false
-let rejectRegistration = false
-let rejectFirstLoginCsrf = false
-let rejectImport = false
-let csrfTokenSequence = ['synthetic-csrf-token']
-let csrfTokenReads = 0
+let rejectCleanup = false
+let libraryTotal = 0
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -20,69 +14,57 @@ function jsonResponse(payload: unknown, status = 200): Response {
   })
 }
 
+async function renderApp() {
+  const view = render(<App />)
+  await waitFor(() => expect(document.getElementById('import')?.closest('section')).toBeVisible())
+  return view
+}
+
+function importCard(): HTMLElement {
+  const card = document.getElementById('import')
+  if (!card) {
+    throw new Error('Import card was not rendered.')
+  }
+  return card
+}
+
+function cleanupCalls() {
+  return fetchMock.mock.calls.filter(
+    ([input, init]) => String(input) === '/api/library' && init?.method === 'DELETE',
+  )
+}
+
 describe('ReelNest application shell', () => {
   beforeEach(() => {
     window.localStorage.clear()
     delete document.documentElement.dataset.theme
-    loggedIn = false
-    activeUsername = null
-    rejectLogin = false
-    rejectRegistration = false
-    rejectFirstLoginCsrf = false
-    rejectImport = false
-    csrfTokenSequence = ['synthetic-csrf-token']
-    csrfTokenReads = 0
+    rejectCleanup = false
+    libraryTotal = 0
+    Element.prototype.scrollIntoView = vi.fn()
     fetchMock.mockReset()
-    fetchMock.mockImplementation(async (input) => {
+    fetchMock.mockImplementation(async (input, init) => {
       const path = String(input)
-      if (path === '/api/auth/csrf') {
-        const token = csrfTokenSequence[Math.min(csrfTokenReads, csrfTokenSequence.length - 1)]
-        csrfTokenReads += 1
-        return jsonResponse({ token })
-      }
-      if (path === '/api/auth/session') {
-        return jsonResponse({ authenticated: loggedIn, username: activeUsername })
-      }
-      if (path === '/api/auth/login') {
-        if (rejectFirstLoginCsrf) {
-          rejectFirstLoginCsrf = false
-          return jsonResponse({}, 403)
-        }
-        if (rejectLogin) {
-          return jsonResponse({ detail: 'Sensitive backend message.' }, 401)
-        }
-        loggedIn = true
-        activeUsername = 'test-user'
-        return jsonResponse({ authenticated: true, username: 'test-user' })
-      }
-      if (path === '/api/auth/register') {
-        if (rejectRegistration) {
-          return jsonResponse({ detail: 'That username is already taken.' }, 409)
-        }
-        loggedIn = true
-        activeUsername = 'new-user'
-        return jsonResponse({ authenticated: true, username: 'new-user' }, 201)
-      }
-      if (path === '/api/auth/logout') {
-        loggedIn = false
-        activeUsername = null
-        return new Response(null, { status: 204 })
-      }
       if (path.startsWith('/api/posts?')) {
+        const size = Number(new URL(path, 'http://localhost').searchParams.get('size') ?? 20)
         return jsonResponse({
           items: [],
           page: 0,
-          size: 20,
-          totalElements: 0,
-          totalPages: 0,
+          size,
+          totalElements: libraryTotal,
+          totalPages: libraryTotal > 0 ? 1 : 0,
           hasNext: false,
           hasPrevious: false,
         })
       }
-      if (path === '/api/imports' && rejectImport) {
-        return jsonResponse({ detail: 'Sensitive backend message.' }, 401)
+      if (path === '/api/library' && init?.method === 'DELETE') {
+        if (rejectCleanup) {
+          return jsonResponse({}, 500)
+        }
+        libraryTotal = 0
+        return new Response(null, { status: 204 })
       }
       if (path === '/api/imports') {
+        libraryTotal = 1
         return jsonResponse({
           importId: 'synthetic-import-id',
           status: 'COMPLETED',
@@ -103,18 +85,60 @@ describe('ReelNest application shell', () => {
     cleanup()
   })
 
-  it('renders the ReelNest welcome and sign-in state without exposing the import form', async () => {
-    render(<App />)
+  it('renders the welcome heading and the import flow without any sign-in', async () => {
+    await renderApp()
 
     expect(
       screen.getByRole('heading', { name: 'Your saved reels. Finally at home.' }),
     ).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Username')).toBeInTheDocument()
-    expect(screen.queryByLabelText(/Instagram saved_posts export/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Instagram saved_posts export/)).toBeVisible()
+    expect(screen.queryByLabelText('Username')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /sign (in|out)/i })).not.toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toHaveTextContent(
       'Import',
     )
+  })
+
+  it('hides the import card when posts already exist and reveals it on demand', async () => {
+    libraryTotal = 2
+    const user = userEvent.setup()
+    render(<App />)
+
+    const manageButton = await screen.findByRole('button', { name: 'Manage data' })
+    expect(importCard()).not.toBeVisible()
+    expect(
+      screen.queryByRole('heading', { name: 'Your saved reels. Finally at home.' }),
+    ).not.toBeInTheDocument()
+    expect(manageButton).toHaveAttribute('aria-expanded', 'false')
+
+    await user.click(manageButton)
+
+    expect(importCard()).toBeVisible()
+    expect(manageButton).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.getByRole('heading', { name: 'Update your saved posts' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clean up data' })).toBeVisible()
+
+    await user.click(within(importCard()).getByRole('button', { name: 'Close' }))
+
+    expect(importCard()).not.toBeVisible()
+  })
+
+  it('shows the import card again after all data is cleaned up', async () => {
+    libraryTotal = 2
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(await screen.findByRole('button', { name: 'Manage data' }))
+    await user.click(screen.getByRole('button', { name: 'Clean up data' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete everything' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your saved reels. Finally at home.' }),
+    ).toBeInTheDocument()
+    expect(importCard()).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Manage data' })).not.toBeInTheDocument()
   })
 
   it.each(['light', 'dark', 'system'] as const)(
@@ -139,143 +163,68 @@ describe('ReelNest application shell', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
   })
 
-  it('signs in, displays the import flow, and signs out', async () => {
+  it('imports a file without requiring a session or security token', async () => {
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
 
-    await user.type(await screen.findByLabelText('Username'), 'test-user')
-    await user.type(screen.getByLabelText('Password'), 'synthetic-password')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
-
-    expect(await screen.findByLabelText(/Instagram saved_posts export/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/login',
-      expect.objectContaining({
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRF-TOKEN': 'synthetic-csrf-token',
-        },
-      }),
+    await user.upload(
+      screen.getByLabelText(/Instagram saved_posts export/),
+      new File(['<html></html>'], 'saved_posts.html', { type: 'text/html' }),
     )
+    await user.click(within(importCard()).getByRole('button', { name: 'Import saved posts' }))
 
-    await user.click(screen.getByRole('button', { name: 'Sign out' }))
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/logout',
-      expect.objectContaining({
-        method: 'POST',
-        headers: { 'X-CSRF-TOKEN': 'synthetic-csrf-token' },
-      }),
+    expect(await screen.findByText('Your saved posts are ready')).toBeInTheDocument()
+    const importCall = fetchMock.mock.calls.find(([input]) => String(input) === '/api/imports')
+    expect(importCall?.[1]).toEqual(expect.objectContaining({ method: 'POST' }))
+    expect(importCall?.[1]?.headers).toBeUndefined()
+  })
+
+  it('does not clean up data when the confirmation is cancelled', async () => {
+    const user = userEvent.setup()
+    await renderApp()
+
+    await user.click(screen.getByRole('button', { name: 'Clean up data' }))
+    expect(screen.getByRole('alertdialog', { name: 'Clean up all data?' })).toBeInTheDocument()
+    expect(cleanupCalls()).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(cleanupCalls()).toHaveLength(0)
+  })
+
+  it('cleans up all data only after the user confirms and resets the import form', async () => {
+    const user = userEvent.setup()
+    await renderApp()
+
+    await user.upload(
+      screen.getByLabelText(/Instagram saved_posts export/),
+      new File(['<html></html>'], 'saved_posts.html', { type: 'text/html' }),
     )
+    await user.click(within(importCard()).getByRole('button', { name: 'Import saved posts' }))
+    expect(await screen.findByText('Your saved posts are ready')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clean up data' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete everything' }))
+
+    expect(await screen.findByText(/All data was removed/)).toBeInTheDocument()
+    expect(cleanupCalls()).toHaveLength(1)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('Your saved posts are ready')).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Instagram saved_posts export/)).toBeInTheDocument()
   })
 
-  it('shows a safe sign-in error and allows retrying credentials', async () => {
+  it('keeps the confirmation open and shows a safe error when cleanup fails', async () => {
+    rejectCleanup = true
     const user = userEvent.setup()
-    rejectLogin = true
-    render(<App />)
+    await renderApp()
 
-    await user.type(await screen.findByLabelText('Username'), 'test-user')
-    await user.type(screen.getByLabelText('Password'), 'incorrect-password')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await user.click(screen.getByRole('button', { name: 'Clean up data' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, delete everything' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Your sign-in details were not accepted.',
-    )
-    expect(screen.queryByText('Sensitive backend message.')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
-  })
-
-  it('registers a new account and starts its private session', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-
-    await user.click(await screen.findByRole('button', { name: 'New to ReelNest? Create an account' }))
-    await user.type(screen.getByLabelText('Username'), 'new-user')
-    await user.type(screen.getByLabelText('Password'), 'reel8!ok')
-    await user.type(screen.getByLabelText('Confirm password'), 'reel8!ok')
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
-
-    expect(await screen.findByLabelText(/Instagram saved_posts export/)).toBeInTheDocument()
-    expect(screen.getByText('new-user')).toBeInTheDocument()
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/auth/register',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ username: 'new-user', password: 'reel8!ok' }),
-      }),
-    )
-  })
-
-  it('requires matching passwords before sending a registration request', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-
-    await user.click(await screen.findByRole('button', { name: 'New to ReelNest? Create an account' }))
-    await user.type(screen.getByLabelText('Username'), 'new-user')
-    await user.type(screen.getByLabelText('Password'), 'a-long-test-password')
-    await user.type(screen.getByLabelText('Confirm password'), 'different-password')
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Passwords do not match.')
-    expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/register', expect.anything())
-  })
-
-  it('displays a safe registration conflict and keeps the form available', async () => {
-    const user = userEvent.setup()
-    rejectRegistration = true
-    render(<App />)
-
-    await user.click(await screen.findByRole('button', { name: 'New to ReelNest? Create an account' }))
-    await user.type(screen.getByLabelText('Username'), 'existing-user')
-    await user.type(screen.getByLabelText('Password'), 'a-long-test-password')
-    await user.type(screen.getByLabelText('Confirm password'), 'a-long-test-password')
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('That username is already taken.')
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled()
-  })
-
-  it('refreshes an expired CSRF token once before retrying sign-in', async () => {
-    const user = userEvent.setup()
-    csrfTokenSequence = ['stale-token', 'fresh-token', 'post-login-token']
-    rejectFirstLoginCsrf = true
-    render(<App />)
-
-    await user.type(await screen.findByLabelText('Username'), 'test-user')
-    await user.type(screen.getByLabelText('Password'), 'synthetic-password')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
-
-    expect(await screen.findByLabelText(/Instagram saved_posts export/)).toBeInTheDocument()
-    const loginCalls = fetchMock.mock.calls.filter(([url]) => url === '/api/auth/login')
-    expect(loginCalls).toHaveLength(2)
-    expect(loginCalls[0][1]?.headers).toEqual({
-      'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': 'stale-token',
-    })
-    expect(loginCalls[1][1]?.headers).toEqual({
-      'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': 'fresh-token',
-    })
-  })
-
-  it('returns to sign-in when an import request reports an expired session', async () => {
-    const user = userEvent.setup()
-    render(<App />)
-    await user.type(await screen.findByLabelText('Username'), 'test-user')
-    await user.type(screen.getByLabelText('Password'), 'synthetic-password')
-    await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    rejectImport = true
-
-    const file = new File(['synthetic'], 'saved_posts.html', { type: 'text/html' })
-    await user.upload(await screen.findByLabelText(/Instagram saved_posts export/), file)
-    await user.click(screen.getAllByRole('button', { name: 'Import saved posts' })[0])
-
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Your session expired. Sign in again to continue.',
-    )
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
-    expect(screen.queryByText('Sensitive backend message.')).not.toBeInTheDocument()
+    expect(
+      await within(screen.getByRole('alertdialog')).findByRole('alert'),
+    ).toHaveTextContent('Your data could not be cleaned up. Please try again.')
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   })
 })

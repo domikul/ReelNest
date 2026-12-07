@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { LibraryPage, LibraryPost } from '../api/library'
 import {
   getLibraryPage,
   getLibraryPost,
-  getRecentlyWatchedPosts,
   LibraryApiError,
   recordPostView,
   setLibraryPostFavorite,
 } from '../api/library'
-import type { RecentlyWatchedPost } from '../api/library'
-import { CategoryApiError, getCategories } from '../api/categories'
+import { getCategories } from '../api/categories'
 import type { Category } from '../api/categories'
-import { CollectionApiError, getCollections } from '../api/collections'
+import { getCollections } from '../api/collections'
 import type { UserCollection } from '../api/collections'
 import FavoriteButton from './FavoriteButton'
+import ExpandableCaption from './ExpandableCaption'
 import InstagramPostPreview from './InstagramPostPreview'
 import PostNoteEditor from './PostNoteEditor'
 import CategoryManager from './CategoryManager'
@@ -34,8 +33,6 @@ function isValidSearchQuery(value: string): boolean {
 }
 
 interface LibraryViewProps {
-  csrfToken: string
-  onSessionExpired: () => void
   onOpenImport: () => void
 }
 
@@ -47,130 +44,16 @@ function SavedDate({ value }: { value: string }) {
   return <time dateTime={value}>Saved {formatSavedDate(value)}</time>
 }
 
-function RecentlyWatchedSection({
-  onOpenPost,
-  onSessionExpired,
-  refreshKey,
-}: {
-  onOpenPost: (postId: string, navigationPostIds: string[]) => void
-  onSessionExpired: () => void
-  refreshKey: number
-}) {
-  const [posts, setPosts] = useState<RecentlyWatchedPost[] | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [retryCount, setRetryCount] = useState(0)
-
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    setError(null)
-
-    getRecentlyWatchedPosts()
-      .then((result) => {
-        if (active) {
-          setPosts(result)
-        }
-      })
-      .catch((cause: unknown) => {
-        if (!active) {
-          return
-        }
-        if (cause instanceof LibraryApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
-        setError(
-          cause instanceof LibraryApiError
-            ? cause.message
-            : 'Recently watched posts could not be loaded. Please retry.',
-        )
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false)
-        }
-      })
-
-    return () => {
-      active = false
-    }
-  }, [refreshKey, retryCount, onSessionExpired])
-
-  return (
-    <section className="recently-watched-section" aria-labelledby="recently-watched-title">
-      <div className="recently-watched-heading">
-        <div>
-          <p className="eyebrow">Your history</p>
-          <h2 id="recently-watched-title">Recently watched</h2>
-        </div>
-        <p className="recently-watched-limit">Showing up to 8 posts</p>
-      </div>
-      {loading && <p className="library-status" role="status">Loading recently watched…</p>}
-      {error && (
-        <div className="library-error" role="alert">
-          <p>{error}</p>
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={() => setRetryCount((value) => value + 1)}
-          >
-            Retry recently watched
-          </button>
-        </div>
-      )}
-      {!loading && !error && posts?.length === 0 && (
-        <div className="recently-watched-empty">
-          <p>No posts watched yet. Open a post’s details to add it to your history.</p>
-        </div>
-      )}
-      {!loading && !error && posts && posts.length > 0 && (
-        <ol className="recently-watched-grid">
-          {posts.map((post) => (
-            <li key={post.id}>
-              <article className="recently-watched-card">
-                <div className="recently-watched-preview" aria-hidden="true">
-                  Preview unavailable
-                </div>
-                <div className="recently-watched-content">
-                  <h3>Instagram post</h3>
-                  <time dateTime={post.lastViewedAt}>
-                    Viewed {formatSavedDate(post.lastViewedAt)}
-                  </time>
-                  {post.caption && <p className="library-post-caption">{post.caption}</p>}
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    onClick={() => onOpenPost(post.id, posts.map((item) => item.id))}
-                  >
-                    View recently watched post
-                  </button>
-                </div>
-              </article>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  )
-}
-
 function PostDetails({
   postId,
-  csrfToken,
   onBack,
   onFavoriteChanged,
-  onViewRecorded,
-  onSessionExpired,
   navigationPostIds,
   onNavigatePost,
 }: {
   postId: string
-  csrfToken: string
   onBack: () => void
   onFavoriteChanged: (post: LibraryPost) => void
-  onViewRecorded: () => void
-  onSessionExpired: () => void
   navigationPostIds: string[]
   onNavigatePost: (postId: string) => void
 }) {
@@ -192,14 +75,10 @@ function PostDetails({
     setFavoriteBusy(true)
     setFavoriteError(null)
     try {
-      const updatedPost = await setLibraryPostFavorite(post.id, !post.favorite, csrfToken)
+      const updatedPost = await setLibraryPostFavorite(post.id, !post.favorite)
       setPost(updatedPost)
       onFavoriteChanged(updatedPost)
     } catch (cause) {
-      if (cause instanceof LibraryApiError && (cause.status === 401 || cause.status === 403)) {
-        onSessionExpired()
-        return
-      }
       setFavoriteError(
         cause instanceof LibraryApiError
           ? cause.message
@@ -225,10 +104,6 @@ function PostDetails({
         if (!active) {
           return
         }
-        if (cause instanceof LibraryApiError && cause.status === 401) {
-          onSessionExpired()
-          return
-        }
         setError(
           cause instanceof LibraryApiError
             ? cause.message
@@ -244,25 +119,16 @@ function PostDetails({
     return () => {
       active = false
     }
-  }, [postId, retryCount, onSessionExpired])
+  }, [postId, retryCount])
 
   useEffect(() => {
     let active = true
     setViewTrackingBusy(true)
     setViewTrackingError(null)
 
-    recordPostView(postId, csrfToken)
-      .then(() => {
-        if (active) {
-          onViewRecorded()
-        }
-      })
+    recordPostView(postId)
       .catch((cause: unknown) => {
         if (!active) {
-          return
-        }
-        if (cause instanceof LibraryApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
           return
         }
         setViewTrackingError(
@@ -280,7 +146,7 @@ function PostDetails({
     return () => {
       active = false
     }
-  }, [postId, csrfToken, viewRetryCount, onViewRecorded, onSessionExpired])
+  }, [postId, viewRetryCount])
 
   if (viewerOpen) {
     if (post?.id === postId && !loading && !error) {
@@ -391,21 +257,9 @@ function PostDetails({
             >
               Open post viewer
             </button>
-            <PostNoteEditor
-              postId={post.id}
-              csrfToken={csrfToken}
-              onSessionExpired={onSessionExpired}
-            />
-            <PostCategoryEditor
-              postId={post.id}
-              csrfToken={csrfToken}
-              onSessionExpired={onSessionExpired}
-            />
-            <PostCollectionEditor
-              postId={post.id}
-              csrfToken={csrfToken}
-              onSessionExpired={onSessionExpired}
-            />
+            <PostNoteEditor postId={post.id} />
+            <PostCategoryEditor postId={post.id} />
+            <PostCollectionEditor postId={post.id} />
             <a
               className="original-post-link"
               href={post.originalUrl}
@@ -422,7 +276,7 @@ function PostDetails({
   )
 }
 
-function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewProps) {
+function LibraryView({ onOpenImport }: LibraryViewProps) {
   const [page, setPage] = useState(0)
   const [searchInput, setSearchInput] = useState('')
   const [searchError, setSearchError] = useState<string | null>(null)
@@ -431,7 +285,6 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
   const [categoryFilter, setCategoryFilter] = useState('')
   const [collectionFilter, setCollectionFilter] = useState('')
   const [libraryPage, setLibraryPage] = useState<LibraryPage | null>(null)
-  const [recentlyWatchedRefreshKey, setRecentlyWatchedRefreshKey] = useState(0)
   const [categories, setCategories] = useState<Category[]>([])
   const [collections, setCollections] = useState<UserCollection[]>([])
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null)
@@ -444,16 +297,11 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
   const [retryCount, setRetryCount] = useState(0)
   const [filterOptionsError, setFilterOptionsError] = useState<string | null>(null)
   const [filterOptionsRetryCount, setFilterOptionsRetryCount] = useState(0)
-  const sessionExpiredHandled = useRef(false)
   const hasActiveFilters =
     query.length > 0 ||
     favoriteFilter !== 'all' ||
     categoryFilter.length > 0 ||
     collectionFilter.length > 0
-  const handleViewRecorded = useCallback(() => {
-    setRecentlyWatchedRefreshKey((value) => value + 1)
-  }, [])
-
   function handleOpenPost(postId: string, contextPostIds: string[]) {
     setNavigationPostIds(contextPostIds)
     setSelectedPostId(postId)
@@ -492,13 +340,6 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
         if (!active) {
           return
         }
-        if (cause instanceof LibraryApiError && cause.status === 401) {
-          if (!sessionExpiredHandled.current) {
-            sessionExpiredHandled.current = true
-            onSessionExpired()
-          }
-          return
-        }
         setError(
           cause instanceof LibraryApiError
             ? cause.message
@@ -521,7 +362,6 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
     categoryFilter,
     collectionFilter,
     retryCount,
-    onSessionExpired,
   ])
 
   useEffect(() => {
@@ -535,18 +375,8 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
           setCollections(collectionList)
         }
       })
-      .catch((cause: unknown) => {
+      .catch(() => {
         if (!active) {
-          return
-        }
-        if (
-          (cause instanceof CategoryApiError || cause instanceof CollectionApiError) &&
-          (cause.status === 401 || cause.status === 403)
-        ) {
-          if (!sessionExpiredHandled.current) {
-            sessionExpiredHandled.current = true
-            onSessionExpired()
-          }
           return
         }
         setFilterOptionsError(
@@ -557,7 +387,7 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
     return () => {
       active = false
     }
-  }, [filterOptionsRetryCount, onSessionExpired])
+  }, [filterOptionsRetryCount])
 
   return (
     <section
@@ -575,44 +405,27 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
                 : 'library-title'
       }
     >
-      {!selectedPostId && !managingCategories && !managingCollections && !managingWatchSessions && (
-        <RecentlyWatchedSection
-          onOpenPost={handleOpenPost}
-          onSessionExpired={onSessionExpired}
-          refreshKey={recentlyWatchedRefreshKey}
-        />
-      )}
       {selectedPostId ? (
         <PostDetails
           postId={selectedPostId}
-          csrfToken={csrfToken}
           onBack={() => setSelectedPostId(null)}
           onFavoriteChanged={handleFavoriteChanged}
-          onViewRecorded={handleViewRecorded}
-          onSessionExpired={onSessionExpired}
           navigationPostIds={navigationPostIds}
           onNavigatePost={setSelectedPostId}
         />
       ) : managingCategories ? (
         <CategoryManager
-          csrfToken={csrfToken}
           onBack={() => setManagingCategories(false)}
-          onSessionExpired={onSessionExpired}
         />
       ) : managingCollections ? (
         <CollectionManager
-          csrfToken={csrfToken}
           onBack={() => setManagingCollections(false)}
           onOpenPost={handleOpenPost}
-          onSessionExpired={onSessionExpired}
         />
       ) : managingWatchSessions ? (
         <WatchSessionManager
-          csrfToken={csrfToken}
           availablePosts={libraryPage?.items ?? []}
           onBack={() => setManagingWatchSessions(false)}
-          onSessionExpired={onSessionExpired}
-          onViewRecorded={handleViewRecorded}
         />
       ) : (
         <>
@@ -822,13 +635,11 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
                   <LibraryPostCard
                     key={post.id}
                     post={post}
-                    csrfToken={csrfToken}
                     onOpen={() => handleOpenPost(
                       post.id,
                       libraryPage.items.map((item) => item.id),
                     )}
                     onFavoriteChanged={handleFavoriteChanged}
-                    onSessionExpired={onSessionExpired}
                   />
                 ))}
               </div>
@@ -863,16 +674,12 @@ function LibraryView({ csrfToken, onSessionExpired, onOpenImport }: LibraryViewP
 
 function LibraryPostCard({
   post,
-  csrfToken,
   onOpen,
   onFavoriteChanged,
-  onSessionExpired,
 }: {
   post: LibraryPost
-  csrfToken: string
   onOpen: () => void
   onFavoriteChanged: (post: LibraryPost) => void
-  onSessionExpired: () => void
 }) {
   const [favoriteBusy, setFavoriteBusy] = useState(false)
   const [favoriteError, setFavoriteError] = useState<string | null>(null)
@@ -884,13 +691,9 @@ function LibraryPostCard({
     setFavoriteBusy(true)
     setFavoriteError(null)
     try {
-      const updatedPost = await setLibraryPostFavorite(post.id, !post.favorite, csrfToken)
+      const updatedPost = await setLibraryPostFavorite(post.id, !post.favorite)
       onFavoriteChanged(updatedPost)
     } catch (cause) {
-      if (cause instanceof LibraryApiError && (cause.status === 401 || cause.status === 403)) {
-        onSessionExpired()
-        return
-      }
       setFavoriteError(
         cause instanceof LibraryApiError
           ? cause.message
@@ -906,7 +709,7 @@ function LibraryPostCard({
       <InstagramPostPreview originalUrl={post.originalUrl} />
       <div className="library-post-content">
         <SavedDate value={post.savedAt} />
-        {post.caption && <p className="library-post-caption">{post.caption}</p>}
+        {post.caption && <ExpandableCaption caption={post.caption} />}
         <div className="library-post-actions">
           <button className="secondary-button" type="button" onClick={onOpen}>
             View post details

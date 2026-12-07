@@ -5,7 +5,6 @@ import type { LibraryPost } from '../api/library'
 import WatchSessionManager from './WatchSessionManager'
 
 const fetchMock = vi.fn<typeof fetch>()
-const csrfToken = 'synthetic-watch-session-csrf'
 const firstPost: LibraryPost = {
   id: '00000000-0000-0000-0000-000000000101',
   originalUrl: 'https://www.instagram.com/p/synthetic-session-post-1/',
@@ -52,21 +51,16 @@ function session(
 }
 
 function renderManager(
-  onSessionExpired = vi.fn(),
   onBack = vi.fn(),
-  onViewRecorded = vi.fn(),
   availablePosts: LibraryPost[] = [firstPost, secondPost],
 ) {
   render(
     <WatchSessionManager
-      csrfToken={csrfToken}
       availablePosts={availablePosts}
       onBack={onBack}
-      onSessionExpired={onSessionExpired}
-      onViewRecorded={onViewRecorded}
     />,
   )
-  return { onSessionExpired, onBack, onViewRecorded }
+  return { onBack }
 }
 
 describe('watch sessions', () => {
@@ -83,7 +77,7 @@ describe('watch sessions', () => {
   it('shows empty states when no sessions or current-page posts are available', async () => {
     fetchMock.mockResolvedValue(jsonResponse([]))
     const user = userEvent.setup()
-    const { onBack } = renderManager(vi.fn(), vi.fn(), vi.fn(), [])
+    const { onBack } = renderManager(vi.fn(), [])
 
     expect(await screen.findByText(/No posts are available on the current library page/))
       .toBeInTheDocument()
@@ -133,7 +127,7 @@ describe('watch sessions', () => {
       return jsonResponse({ detail: 'Synthetic private response.' }, 404)
     })
     const user = userEvent.setup()
-    const { onViewRecorded } = renderManager()
+    renderManager()
 
     await user.click(await screen.findByRole('checkbox', { name: /Post 2/ }))
     await user.click(screen.getByRole('checkbox', { name: /Post 1/ }))
@@ -145,19 +139,22 @@ describe('watch sessions', () => {
       '/api/watch-sessions',
       expect.objectContaining({
         method: 'POST',
-        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'X-CSRF-TOKEN': csrfToken,
         },
         body: JSON.stringify({ name: 'My set', postIds: [firstPost.id, secondPost.id] }),
       }),
     )
     expect(await screen.findByText(/Post\s+1\s+of\s+2/)).toBeInTheDocument()
-    await waitFor(() => expect(onViewRecorded).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/posts\/[^/]+\/view$/),
+        expect.objectContaining({ method: 'PUT' }),
+      ),
+    )
   })
 
-  it('resumes saved progress and records the resumed post in Recently Watched', async () => {
+  it('resumes saved progress and records the resumed post in the watch history', async () => {
     fetchMock.mockImplementation(async (input) => {
       const path = String(input)
       if (path === '/api/watch-sessions') {
@@ -179,19 +176,16 @@ describe('watch sessions', () => {
       return jsonResponse({ detail: 'Synthetic private response.' }, 404)
     })
     const user = userEvent.setup()
-    const { onViewRecorded } = renderManager()
+    renderManager()
 
     await user.click(await screen.findByRole('button', { name: 'Resume session' }))
 
     expect(await screen.findByText(/Post\s+2\s+of\s+2/)).toBeInTheDocument()
-    await waitFor(() => expect(onViewRecorded).toHaveBeenCalledOnce())
-    expect(fetchMock).toHaveBeenCalledWith(
-      `/api/posts/${secondPost.id}/view`,
-      expect.objectContaining({
-        method: 'PUT',
-        credentials: 'include',
-        headers: { 'X-CSRF-TOKEN': csrfToken },
-      }),
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/posts/${secondPost.id}/view`,
+        expect.objectContaining({ method: 'PUT' }),
+      ),
     )
   })
 
@@ -274,13 +268,6 @@ describe('watch sessions', () => {
       'The watch session service is unavailable. Please try again.',
     )
     expect(screen.queryByText('Synthetic private response.')).not.toBeInTheDocument()
-  })
-
-  it('handles unauthorized session access through the existing sign-in flow', async () => {
-    fetchMock.mockImplementation(async () => jsonResponse({}, 401))
-    const { onSessionExpired } = renderManager()
-
-    await waitFor(() => expect(onSessionExpired).toHaveBeenCalledOnce())
   })
 
   it('does not move the viewer when saving manual progress fails', async () => {

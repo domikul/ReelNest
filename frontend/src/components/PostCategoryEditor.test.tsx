@@ -5,7 +5,6 @@ import PostCategoryEditor from './PostCategoryEditor'
 
 const fetchMock = vi.fn<typeof fetch>()
 const postId = '00000000-0000-0000-0000-000000000001'
-const csrfToken = 'synthetic-csrf-token'
 const firstCategory = {
   id: '00000000-0000-0000-0000-000000000011',
   name: 'Synthetic one',
@@ -26,15 +25,8 @@ function jsonResponse(payload: unknown, status = 200): Response {
   })
 }
 
-function renderEditor(onSessionExpired = vi.fn()) {
-  render(
-    <PostCategoryEditor
-      postId={postId}
-      csrfToken={csrfToken}
-      onSessionExpired={onSessionExpired}
-    />,
-  )
-  return onSessionExpired
+function renderEditor() {
+  render(<PostCategoryEditor postId={postId} />)
 }
 
 describe('post category assignments', () => {
@@ -80,10 +72,7 @@ describe('post category assignments', () => {
       ([, options]) => options?.method === 'PUT' || options?.method === 'DELETE',
     )
     expect(mutationRequests.map(([, options]) => options?.method)).toEqual(['PUT', 'DELETE'])
-    expect(mutationRequests[0][1]).toEqual(expect.objectContaining({
-      credentials: 'include',
-      headers: { 'X-CSRF-TOKEN': csrfToken },
-    }))
+    expect(mutationRequests[0][1]).toEqual(expect.objectContaining({ method: 'PUT' }))
   })
 
   it('keeps assignment state unchanged and allows retry when an update fails', async () => {
@@ -108,14 +97,5 @@ describe('post category assignments', () => {
     expect(checkbox).not.toBeChecked()
     expect(screen.queryByText('Synthetic sensitive server detail.')).not.toBeInTheDocument()
     expect(checkbox).toBeEnabled()
-  })
-
-  it('returns to sign-in when category access expires', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({ detail: 'Sensitive response.' }, 401))
-    const onSessionExpired = renderEditor()
-
-    expect(await screen.findByRole('heading', { name: 'Categories' })).toBeInTheDocument()
-    expect(onSessionExpired).toHaveBeenCalledOnce()
-    expect(screen.queryByText('Sensitive response.')).not.toBeInTheDocument()
   })
 })

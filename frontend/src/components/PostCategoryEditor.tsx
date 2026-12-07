@@ -9,15 +9,9 @@ import type { Category } from '../api/categories'
 
 interface PostCategoryEditorProps {
   postId: string
-  csrfToken: string
-  onSessionExpired: () => void
 }
 
-function PostCategoryEditor({
-  postId,
-  csrfToken,
-  onSessionExpired,
-}: PostCategoryEditorProps) {
+function PostCategoryEditor({ postId }: PostCategoryEditorProps) {
   const [categories, setCategories] = useState<Category[]>([])
   const [assigned, setAssigned] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
@@ -42,10 +36,6 @@ function PostCategoryEditor({
         if (!active) {
           return
         }
-        if (cause instanceof CategoryApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
         setLoadError(
           cause instanceof CategoryApiError
             ? cause.message
@@ -61,7 +51,7 @@ function PostCategoryEditor({
     return () => {
       active = false
     }
-  }, [postId, retryCount, onSessionExpired])
+  }, [postId, retryCount])
 
   async function handleAssignment(categoryId: string, isAssigned: boolean) {
     if (busyCategoryId !== null) {
@@ -70,18 +60,14 @@ function PostCategoryEditor({
     setBusyCategoryId(categoryId)
     setActionError(null)
     try {
-      const result = await setPostCategory(postId, categoryId, isAssigned, csrfToken)
+      const result = await setPostCategory(postId, categoryId, isAssigned)
       setAssigned(result)
     } catch (cause) {
-      if (cause instanceof CategoryApiError && (cause.status === 401 || cause.status === 403)) {
-        onSessionExpired()
-      } else {
-        setActionError(
-          cause instanceof CategoryApiError
-            ? cause.message
-            : 'The category assignment could not be saved. Please retry.',
-        )
-      }
+      setActionError(
+        cause instanceof CategoryApiError
+          ? cause.message
+          : 'The category assignment could not be saved. Please retry.',
+      )
     } finally {
       setBusyCategoryId(null)
     }

@@ -8,7 +8,7 @@ describe('Instagram post previews', () => {
   it.each([
     ['p', 'Instagram post preview'],
     ['reel', 'Instagram Reel preview'],
-  ])('embeds a supported %s URL and keeps the original fallback available', (route, title) => {
+  ])('embeds a supported %s URL without an extra link or status text', (route, title) => {
     const originalUrl = `https://www.instagram.com/${route}/synthetic-code/`
     render(<InstagramPostPreview originalUrl={originalUrl} />)
 
@@ -21,17 +21,14 @@ describe('Instagram post previews', () => {
     expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer')
     expect(iframe).toHaveAttribute('scrolling', 'no')
     expect(iframe).toHaveAttribute('sandbox', 'allow-scripts allow-same-origin')
-    expect(screen.getByRole('status')).toHaveTextContent('loads when this card nears the screen')
-    expect(screen.getByRole('link', { name: /Open original on Instagram/ }))
-      .toHaveAttribute('href', originalUrl)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
 
     fireEvent.load(iframe)
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'If the post is not visible, open the original.',
-    )
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
-  it('shows a direct fallback when an embed fails', () => {
+  it('shows a fallback message when an embed fails', () => {
     const originalUrl = 'https://www.instagram.com/reel/synthetic-code/'
     render(<InstagramPostPreview originalUrl={originalUrl} />)
 
@@ -39,8 +36,7 @@ describe('Instagram post previews', () => {
 
     expect(screen.queryByTitle('Instagram Reel preview')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('unavailable or blocked')
-    expect(screen.getByRole('link', { name: /Open original on Instagram/ }))
-      .toHaveAttribute('href', originalUrl)
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('falls back for unsupported Instagram URLs without attempting an embed', () => {
@@ -49,16 +45,15 @@ describe('Instagram post previews', () => {
 
     expect(screen.queryByRole('iframe')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('does not support an embed')
-    expect(screen.getByRole('link', { name: /Open original on Instagram/ }))
-      .toHaveAttribute('href', originalUrl)
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
-  it('does not embed or link an untrusted URL', () => {
+  it('does not embed an untrusted URL', () => {
     render(<InstagramPostPreview originalUrl="https://example.invalid/reel/synthetic/" />)
 
     expect(screen.queryByRole('iframe')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('safe Instagram preview is not available')
-    expect(screen.queryByRole('link', { name: /Open original on Instagram/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('falls back when a content security policy blocks the Instagram frame', () => {
@@ -75,6 +70,5 @@ describe('Instagram post previews', () => {
 
     expect(screen.queryByRole('iframe')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('unavailable or blocked')
-    expect(screen.getByRole('link', { name: /Open original on Instagram/ })).toBeInTheDocument()
   })
 })

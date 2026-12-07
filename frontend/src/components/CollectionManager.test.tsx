@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CollectionManager from './CollectionManager'
 
 const fetchMock = vi.fn<typeof fetch>()
-const csrfToken = 'synthetic-csrf-token'
 const collectionId = '00000000-0000-0000-0000-000000000021'
 
 function jsonResponse(payload: unknown, status = 200): Response {
@@ -55,16 +54,9 @@ function page(items: typeof firstPost[], pageIndex = 0, totalElements = items.le
   }
 }
 
-function renderManager(onSessionExpired = vi.fn(), onBack = vi.fn(), onOpenPost = vi.fn()) {
-  render(
-    <CollectionManager
-      csrfToken={csrfToken}
-      onBack={onBack}
-      onOpenPost={onOpenPost}
-      onSessionExpired={onSessionExpired}
-    />,
-  )
-  return { onSessionExpired, onBack, onOpenPost }
+function renderManager(onBack = vi.fn(), onOpenPost = vi.fn()) {
+  render(<CollectionManager onBack={onBack} onOpenPost={onOpenPost} />)
+  return { onBack, onOpenPost }
 }
 
 describe('collection management', () => {
@@ -78,7 +70,7 @@ describe('collection management', () => {
     vi.unstubAllGlobals()
   })
 
-  it('creates, lists, renames, and deletes collections through authenticated API calls', async () => {
+  it('creates, lists, renames, and deletes collections through API calls', async () => {
     const collections: ReturnType<typeof collection>[] = []
     fetchMock.mockImplementation(async (input, options) => {
       const path = String(input)
@@ -160,10 +152,7 @@ describe('collection management', () => {
     await user.click(screen.getByRole('button', { name: 'View post details' }))
     expect(onOpenPost).toHaveBeenLastCalledWith(secondPost.id, [secondPost.id])
     const removeRequest = fetchMock.mock.calls.find(([, options]) => options?.method === 'DELETE')
-    expect(removeRequest?.[1]).toEqual(expect.objectContaining({
-      credentials: 'include',
-      headers: { 'X-CSRF-TOKEN': csrfToken },
-    }))
+    expect(removeRequest?.[1]).toEqual(expect.objectContaining({ method: 'DELETE' }))
   })
 
   it('shows clear validation feedback when a collection name is already used', async () => {

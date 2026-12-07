@@ -9,15 +9,9 @@ import type { UserCollection } from '../api/collections'
 
 interface PostCollectionEditorProps {
   postId: string
-  csrfToken: string
-  onSessionExpired: () => void
 }
 
-function PostCollectionEditor({
-  postId,
-  csrfToken,
-  onSessionExpired,
-}: PostCollectionEditorProps) {
+function PostCollectionEditor({ postId }: PostCollectionEditorProps) {
   const [collections, setCollections] = useState<UserCollection[]>([])
   const [assigned, setAssigned] = useState<UserCollection[]>([])
   const [loading, setLoading] = useState(true)
@@ -42,10 +36,6 @@ function PostCollectionEditor({
         if (!active) {
           return
         }
-        if (cause instanceof CollectionApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
         setLoadError(
           cause instanceof CollectionApiError
             ? cause.message
@@ -61,7 +51,7 @@ function PostCollectionEditor({
     return () => {
       active = false
     }
-  }, [postId, retryCount, onSessionExpired])
+  }, [postId, retryCount])
 
   async function handleMembership(collectionId: string, isAssigned: boolean) {
     if (busyCollectionId !== null) {
@@ -70,18 +60,14 @@ function PostCollectionEditor({
     setBusyCollectionId(collectionId)
     setActionError(null)
     try {
-      const result = await setPostCollection(postId, collectionId, isAssigned, csrfToken)
+      const result = await setPostCollection(postId, collectionId, isAssigned)
       setAssigned(result)
     } catch (cause) {
-      if (cause instanceof CollectionApiError && (cause.status === 401 || cause.status === 403)) {
-        onSessionExpired()
-      } else {
-        setActionError(
-          cause instanceof CollectionApiError
-            ? cause.message
-            : 'The collection membership could not be saved. Please retry.',
-        )
-      }
+      setActionError(
+        cause instanceof CollectionApiError
+          ? cause.message
+          : 'The collection membership could not be saved. Please retry.',
+      )
     } finally {
       setBusyCollectionId(null)
     }

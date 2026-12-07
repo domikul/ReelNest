@@ -90,7 +90,6 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
     response = await fetch(path, {
       ...options,
       method: options?.method ?? 'GET',
-      credentials: 'include',
       cache: 'no-store',
     })
   } catch {
@@ -98,12 +97,6 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new CollectionApiError('Your session has expired. Sign in again to continue.', 401)
-    }
-    if (response.status === 403) {
-      throw new CollectionApiError('Your session is no longer authorized. Sign in again to continue.', 403)
-    }
     if (response.status === 404) {
       throw new CollectionApiError('The collection or saved post is no longer available.', 404)
     }
@@ -153,12 +146,11 @@ function normalizeName(name: string): string {
   return normalized
 }
 
-function csrfJson(csrfToken: string, method: 'POST' | 'PUT', body?: string): RequestInit {
+function jsonRequest(method: 'POST' | 'PUT', body?: string): RequestInit {
   return {
     method,
     headers: {
       'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': csrfToken,
     },
     ...(body === undefined ? {} : { body }),
   }
@@ -168,10 +160,10 @@ export async function getCollections(): Promise<UserCollection[]> {
   return validateCollectionList(await requestJson('/api/collections'))
 }
 
-export async function createCollection(name: string, csrfToken: string): Promise<UserCollection> {
+export async function createCollection(name: string): Promise<UserCollection> {
   const payload = await requestJson(
     '/api/collections',
-    csrfJson(csrfToken, 'POST', JSON.stringify({ name: normalizeName(name) })),
+    jsonRequest('POST',  JSON.stringify({ name: normalizeName(name) })),
   )
   if (!isCollection(payload)) {
     throw new CollectionApiError('The server returned an unexpected collection response.')
@@ -182,11 +174,10 @@ export async function createCollection(name: string, csrfToken: string): Promise
 export async function updateCollection(
   collectionId: string,
   name: string,
-  csrfToken: string,
 ): Promise<UserCollection> {
   const payload = await requestJson(
     `/api/collections/${encodeURIComponent(collectionId)}`,
-    csrfJson(csrfToken, 'PUT', JSON.stringify({ name: normalizeName(name) })),
+    jsonRequest('PUT',  JSON.stringify({ name: normalizeName(name) })),
   )
   if (!isCollection(payload) || payload.id !== collectionId) {
     throw new CollectionApiError('The server returned an unexpected collection response.')
@@ -194,10 +185,9 @@ export async function updateCollection(
   return payload
 }
 
-export async function deleteCollection(collectionId: string, csrfToken: string): Promise<void> {
+export async function deleteCollection(collectionId: string): Promise<void> {
   const payload = await requestJson(`/api/collections/${encodeURIComponent(collectionId)}`, {
     method: 'DELETE',
-    headers: { 'X-CSRF-TOKEN': csrfToken },
   })
   if (payload !== null) {
     throw new CollectionApiError('The server returned an unexpected collection response.')
@@ -228,12 +218,10 @@ export async function setPostCollection(
   postId: string,
   collectionId: string,
   assigned: boolean,
-  csrfToken: string,
 ): Promise<UserCollection[]> {
   const path = `/api/posts/${encodeURIComponent(postId)}/collections/${encodeURIComponent(collectionId)}`
   const payload = await requestJson(path, {
     method: assigned ? 'PUT' : 'DELETE',
-    headers: { 'X-CSRF-TOKEN': csrfToken },
   })
   const collections = validateCollectionList(payload)
   if (collections.some((collection) => collection.id === collectionId) !== assigned) {

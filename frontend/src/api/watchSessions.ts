@@ -87,7 +87,6 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
     response = await fetch(path, {
       ...options,
       method: options?.method ?? 'GET',
-      credentials: 'include',
       cache: 'no-store',
     })
   } catch {
@@ -95,15 +94,6 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      throw new WatchSessionApiError('Your session has expired. Sign in again to continue.', 401)
-    }
-    if (response.status === 403) {
-      throw new WatchSessionApiError(
-        'Your session is no longer authorized. Sign in again to continue.',
-        403,
-      )
-    }
     if (response.status === 404) {
       throw new WatchSessionApiError('This watch session or saved post is no longer available.', 404)
     }
@@ -128,12 +118,11 @@ async function requestJson(path: string, options?: RequestInit): Promise<unknown
   }
 }
 
-function csrfJson(method: 'POST' | 'PUT', csrfToken: string, body: unknown): RequestInit {
+function jsonRequest(method: 'POST' | 'PUT', body: unknown): RequestInit {
   return {
     method,
     headers: {
       'Content-Type': 'application/json',
-      'X-CSRF-TOKEN': csrfToken,
     },
     body: JSON.stringify(body),
   }
@@ -155,11 +144,7 @@ export async function getWatchSession(sessionId: string): Promise<WatchSession> 
   return payload
 }
 
-export async function createWatchSession(
-  name: string,
-  postIds: string[],
-  csrfToken: string,
-): Promise<WatchSession> {
+export async function createWatchSession(name: string, postIds: string[]): Promise<WatchSession> {
   const normalizedName = name.trim()
   if (normalizedName.length > MAX_WATCH_SESSION_NAME_LENGTH) {
     throw new WatchSessionApiError(
@@ -179,7 +164,7 @@ export async function createWatchSession(
   }
   const payload = await requestJson(
     '/api/watch-sessions',
-    csrfJson('POST', csrfToken, { name: normalizedName || null, postIds }),
+    jsonRequest('POST', { name: normalizedName || null, postIds }),
   )
   if (!isWatchSession(payload)) {
     throw new WatchSessionApiError('The server returned unexpected watch session details.')
@@ -190,14 +175,13 @@ export async function createWatchSession(
 export async function updateWatchSessionProgress(
   sessionId: string,
   currentPosition: number,
-  csrfToken: string,
 ): Promise<WatchSession> {
   if (!Number.isSafeInteger(currentPosition) || currentPosition < 0) {
     throw new WatchSessionApiError('Session position must be a non-negative integer.', 400)
   }
   const payload = await requestJson(
     `/api/watch-sessions/${encodeURIComponent(sessionId)}/progress`,
-    csrfJson('PUT', csrfToken, { currentPosition }),
+    jsonRequest('PUT', { currentPosition }),
   )
   if (!isWatchSession(payload) || payload.id !== sessionId) {
     throw new WatchSessionApiError('The server returned unexpected watch session details.')

@@ -16,22 +16,15 @@ import type { LibraryPage, LibraryPost } from '../api/library'
 const collectionPageSize = 20
 
 interface CollectionManagerProps {
-  csrfToken: string
   onBack: () => void
   onOpenPost: (postId: string, navigationPostIds: string[]) => void
-  onSessionExpired: () => void
 }
 
 function formatSavedDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value))
 }
 
-function CollectionManager({
-  csrfToken,
-  onBack,
-  onOpenPost,
-  onSessionExpired,
-}: CollectionManagerProps) {
+function CollectionManager({ onBack, onOpenPost }: CollectionManagerProps) {
   const [collections, setCollections] = useState<UserCollection[]>([])
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null)
   const [collectionPosts, setCollectionPosts] = useState<LibraryPage | null>(null)
@@ -65,10 +58,6 @@ function CollectionManager({
         if (!active) {
           return
         }
-        if (cause instanceof CollectionApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
         setLoadError(
           cause instanceof CollectionApiError
             ? cause.message
@@ -84,7 +73,7 @@ function CollectionManager({
     return () => {
       active = false
     }
-  }, [retryCount, onSessionExpired])
+  }, [retryCount])
 
   useEffect(() => {
     if (selectedCollectionId === null) {
@@ -104,10 +93,6 @@ function CollectionManager({
         if (!active) {
           return
         }
-        if (cause instanceof CollectionApiError && (cause.status === 401 || cause.status === 403)) {
-          onSessionExpired()
-          return
-        }
         setPostsError(
           cause instanceof CollectionApiError
             ? cause.message
@@ -123,13 +108,9 @@ function CollectionManager({
     return () => {
       active = false
     }
-  }, [selectedCollectionId, page, postsRetryCount, onSessionExpired])
+  }, [selectedCollectionId, page, postsRetryCount])
 
   function reportActionError(cause: unknown, fallback: string) {
-    if (cause instanceof CollectionApiError && (cause.status === 401 || cause.status === 403)) {
-      onSessionExpired()
-      return
-    }
     setActionError(cause instanceof CollectionApiError ? cause.message : fallback)
   }
 
@@ -141,7 +122,7 @@ function CollectionManager({
     setBusy(true)
     setActionError(null)
     try {
-      const collection = await createCollection(newName, csrfToken)
+      const collection = await createCollection(newName)
       setCollections((existing) =>
         [...existing, collection].sort((left, right) => left.name.localeCompare(right.name)),
       )
@@ -167,7 +148,7 @@ function CollectionManager({
     setBusy(true)
     setActionError(null)
     try {
-      const updated = await updateCollection(collectionId, editingName, csrfToken)
+      const updated = await updateCollection(collectionId, editingName)
       setCollections((existing) =>
         existing
           .map((collection) => collection.id === collectionId ? updated : collection)
@@ -189,7 +170,7 @@ function CollectionManager({
     setBusy(true)
     setActionError(null)
     try {
-      await deleteCollection(collectionId, csrfToken)
+      await deleteCollection(collectionId)
       setCollections((existing) => existing.filter((collection) => collection.id !== collectionId))
       if (editingId === collectionId) {
         setEditingId(null)
@@ -210,7 +191,7 @@ function CollectionManager({
     setBusyPostId(post.id)
     setPostsActionError(null)
     try {
-      await setPostCollection(post.id, collectionId, false, csrfToken)
+      await setPostCollection(post.id, collectionId, false)
       setCollections((existing) =>
         existing.map((collection) => collection.id === collectionId
           ? { ...collection, postCount: Math.max(0, collection.postCount - 1) }
@@ -222,15 +203,11 @@ function CollectionManager({
         setPostsRetryCount((current) => current + 1)
       }
     } catch (cause) {
-      if (cause instanceof CollectionApiError && (cause.status === 401 || cause.status === 403)) {
-        onSessionExpired()
-      } else {
-        setPostsActionError(
-          cause instanceof CollectionApiError
-            ? cause.message
-            : 'The post could not be removed from this collection. Please retry.',
-        )
-      }
+      setPostsActionError(
+        cause instanceof CollectionApiError
+          ? cause.message
+          : 'The post could not be removed from this collection. Please retry.',
+      )
     } finally {
       setBusyPostId(null)
     }
