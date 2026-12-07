@@ -156,6 +156,7 @@ describe('protected paginated library', () => {
     await user.selectOptions(screen.getByLabelText('Favorite status'), 'favorites')
     await user.selectOptions(screen.getByLabelText('Category'), categoryId)
     await user.selectOptions(screen.getByLabelText('Collection'), collectionId)
+    await user.selectOptions(screen.getByLabelText('Personal note'), 'with')
 
     const postRequests = fetchMock.mock.calls
       .map(([url]) => String(url))
@@ -165,11 +166,42 @@ describe('protected paginated library', () => {
     ).searchParams
     expect(params.get('q')).toBe('wildflower')
     expect(params.get('favorite')).toBe('true')
+    expect(params.get('hasNote')).toBe('true')
     expect(params.get('categoryId')).toBe(categoryId)
     expect(params.get('collectionId')).toBe(collectionId)
     expect(params.get('page')).toBe('0')
     expect(await screen.findByRole('button', { name: 'Clear search and filters' }))
       .toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Clear search and filters' }))
+    await waitFor(() => expect(screen.getByLabelText('Personal note')).toHaveValue('all'))
+  })
+
+  it('filters by posts without a personal note', async () => {
+    fetchMock.mockImplementation(async (input) =>
+      String(input).startsWith('/api/posts?')
+        ? jsonResponse(libraryPage([firstPost]))
+        : jsonResponse([]),
+    )
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await screen.findByRole('button', { name: 'View post details' })
+    await user.selectOptions(screen.getByLabelText('Personal note'), 'without')
+
+    await waitFor(() => {
+      const postRequests = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((path) => path.startsWith('/api/posts?'))
+      const params = new URL(
+        `http://localhost${postRequests[postRequests.length - 1] ?? ''}`,
+      ).searchParams
+      expect(params.get('hasNote')).toBe('false')
+      expect(params.get('page')).toBe('0')
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Clear search and filters' }))
+    await waitFor(() => expect(screen.getByLabelText('Personal note')).toHaveValue('all'))
   })
 
   it('preserves the active search when requesting another server page', async () => {

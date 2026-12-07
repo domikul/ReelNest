@@ -36,12 +36,13 @@ public class PostLibraryService {
             int size,
             String query,
             Boolean favorite,
+            Boolean hasNote,
             UUID categoryId,
             UUID collectionId,
             YearMonth month,
             ZoneId zone,
             Long randomSeed) {
-        FilterClause filter = buildFilter(query, favorite, categoryId, collectionId, month, zone);
+        FilterClause filter = buildFilter(query, favorite, hasNote, categoryId, collectionId, month, zone);
         long offset = (long) page * size;
         List<Object> pageParameters = new ArrayList<>(filter.parameters());
         String ordering = " ORDER BY p.saved_at DESC, p.id DESC";
@@ -91,6 +92,7 @@ public class PostLibraryService {
     private FilterClause buildFilter(
             String query,
             Boolean favorite,
+            Boolean hasNote,
             UUID categoryId,
             UUID collectionId,
             YearMonth month,
@@ -114,6 +116,11 @@ public class PostLibraryService {
             where.append(favorite
                     ? " AND EXISTS (SELECT 1 FROM post_favorites f WHERE f.post_id = p.id)"
                     : " AND NOT EXISTS (SELECT 1 FROM post_favorites f WHERE f.post_id = p.id)");
+        }
+        if (hasNote != null) {
+            where.append(hasNote
+                    ? " AND EXISTS (SELECT 1 FROM post_notes n WHERE n.post_id = p.id)"
+                    : " AND NOT EXISTS (SELECT 1 FROM post_notes n WHERE n.post_id = p.id)");
         }
         if (categoryId != null) {
             where.append(" AND EXISTS (SELECT 1 FROM post_categories pc "

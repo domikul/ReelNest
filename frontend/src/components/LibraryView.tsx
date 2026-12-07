@@ -278,9 +278,13 @@ function PostDetails({
               </a>
             </div>
             <div className="post-detail-sections">
-              <PostNoteEditor postId={post.id} />
-              <PostCategoryEditor postId={post.id} />
-              <PostCollectionEditor postId={post.id} />
+              <div className="post-detail-note">
+                <PostNoteEditor postId={post.id} />
+              </div>
+              <div className="post-detail-taxonomy">
+                <PostCategoryEditor postId={post.id} />
+                <PostCollectionEditor postId={post.id} />
+              </div>
             </div>
             <DeletePost postId={post.id} onDeleted={onDeleted} />
           </div>
@@ -296,6 +300,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
   const [searchError, setSearchError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [favoriteFilter, setFavoriteFilter] = useState<'all' | 'favorites' | 'not-favorites'>('all')
+  const [noteFilter, setNoteFilter] = useState<'all' | 'with' | 'without'>('all')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [collectionFilter, setCollectionFilter] = useState('')
   const [monthFilter, setMonthFilter] = useState('')
@@ -324,6 +329,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
   const hasActiveFilters =
     query.length > 0 ||
     favoriteFilter !== 'all' ||
+    noteFilter !== 'all' ||
     categoryFilter.length > 0 ||
     collectionFilter.length > 0 ||
     monthFilter.length > 0
@@ -362,6 +368,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
     getLibraryPage(page, pageSize, {
       query: query || undefined,
       favorite: favoriteFilter === 'all' ? undefined : favoriteFilter === 'favorites',
+      hasNote: noteFilter === 'all' ? undefined : noteFilter === 'with',
       categoryId: categoryFilter || undefined,
       collectionId: collectionFilter || undefined,
       month: monthFilter || undefined,
@@ -395,6 +402,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
     page,
     query,
     favoriteFilter,
+    noteFilter,
     categoryFilter,
     collectionFilter,
     monthFilter,
@@ -592,6 +600,24 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
                 </select>
               </label>
               <label>
+                Personal note
+                <select
+                  value={noteFilter}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    if (value !== 'all' && value !== 'with' && value !== 'without') {
+                      return
+                    }
+                    setPage(0)
+                    setNoteFilter(value)
+                  }}
+                >
+                  <option value="all">All posts</option>
+                  <option value="with">With personal note</option>
+                  <option value="without">Without personal note</option>
+                </select>
+              </label>
+              <label>
                 Collection
                 <select
                   value={collectionFilter}
@@ -650,6 +676,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
                     setSearchInput('')
                     setQuery('')
                     setFavoriteFilter('all')
+                    setNoteFilter('all')
                     setCategoryFilter('')
                     setCollectionFilter('')
                     setMonthFilter('')
@@ -703,6 +730,7 @@ function LibraryView({ onOpenImport, onLibraryChanged }: LibraryViewProps) {
                   setSearchInput('')
                   setQuery('')
                   setFavoriteFilter('all')
+                  setNoteFilter('all')
                   setCategoryFilter('')
                   setCollectionFilter('')
                   setMonthFilter('')

@@ -115,6 +115,25 @@ class PostLibraryIntegrationTest {
     }
 
     @Test
+    void filtersPostsByPersonalNotePresence() throws Exception {
+        UUID notedPostId = insertPost(1, "2026-01-01T00:00:00Z");
+        UUID unnotedPostId = insertPost(2, "2026-01-02T00:00:00Z");
+        setNote(notedPostId, "A personal note").andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/posts").param("hasNote", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(notedPostId.toString()));
+
+        mockMvc.perform(get("/api/posts").param("hasNote", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(unnotedPostId.toString()));
+    }
+
+    @Test
     void recordsViewsPersistentlyAndListsRecentlyWatchedInDescendingOrder() throws Exception {
         UUID oldestView = insertPost(1, "2026-01-01T00:00:00Z");
         UUID middleView = insertPost(2, "2026-01-02T00:00:00Z");
@@ -260,6 +279,8 @@ class PostLibraryIntegrationTest {
         mockMvc.perform(get("/api/posts").param("q", "a".repeat(201)))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/posts").param("favorite", "sometimes"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts").param("hasNote", "invalid"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/posts").param("categoryId", "invalid-uuid"))
                 .andExpect(status().isBadRequest());

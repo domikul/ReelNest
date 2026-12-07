@@ -28,6 +28,7 @@ export interface LibraryPage {
 export interface LibrarySearchOptions {
   query?: string
   favorite?: boolean
+  hasNote?: boolean
   categoryId?: string
   collectionId?: string
   month?: string
@@ -146,6 +147,9 @@ export async function getLibraryPage(
   }
   if (options.favorite !== undefined) {
     params.set('favorite', String(options.favorite))
+  }
+  if (options.hasNote !== undefined) {
+    params.set('hasNote', String(options.hasNote))
   }
   if (options.categoryId) {
     params.set('categoryId', options.categoryId)
